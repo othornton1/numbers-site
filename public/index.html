@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mission Numbers</title><link rel="stylesheet" href="css/styles.css"></head><body>
+<header class="topbar"><a class="brand" href="./"><b>MISSION NUMBERS</b><span>California Sacramento Mission</span></a>
+<div class="right"><span id="who">Not signed in</span></div></header>
+<main class="wrap"><h1>Numbers</h1><p class="sub">Weekly statistics entry, validation and history for the mission.</p>
+<div class="grid">
+<a class="card" href="portal/"><span class="tag">Available</span><h3>Zone Leader Portal</h3><p>Review, correct and submit the weekly numbers reported by the areas in your zone.</p></a>
+<div class="card soon"><span class="tag">Planned</span><h3>Historical Explorer</h3><p>Browse submitted numbers by zone, area, stake and ward over time.</p></div>
+<div class="card soon"><span class="tag">Planned</span><h3>Reports</h3><p>Key-indicator reports per stake and for the whole mission.</p></div>
+<div class="card soon"><span class="tag">Planned</span><h3>Admin</h3><p>Manage zones, areas, wards and zone leader access.</p></div>
+</div></main>
+<script src="js/config.js"></script><script src="js/util.js"></script><script src="js/transform.js"></script><script src="js/mock-data.js"></script><script src="js/api.js"></script>
+<script>NS.api.getSession().then(s=>{document.getElementById('who').textContent=s?s.email:'Not signed in'})</script>
+</body></html>
