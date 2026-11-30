@@ -1,30 +1,48 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Zone Leader Portal</title><link rel="stylesheet" href="../css/styles.css"></head>
+<title>Zone leader portal · Numbers</title><link rel="stylesheet" href="../css/styles.css"></head>
 <body class="portal">
-<header class="topbar"><a class="brand" href="../"><b>MISSION NUMBERS</b><span>Zone Leader Portal</span></a>
-<div class="right"><span id="who"></span><a href="../">Home</a><a id="logout" href="#">Sign out</a></div></header>
+<nav class="nav"><a class="brand" href="../"><span class="ic" data-icon="sheet"></span>Numbers</a>
+  <a class="lnk" href="../">Home</a><a class="lnk on" href="./">Zone Leader Portal</a><span class="grow"></span>
+  <span class="u"><span class="ic" data-icon="user"></span><span id="who"></span></span>
+  <a class="btn btn-so" id="logout" href="#">Sign out</a></nav>
 <div class="toolbar">
   <select id="zoneSel" title="Zone"></select>
-  <button class="btn ghost" id="prevWk">&#9664;</button>
-  <select id="weekSel" title="Week"></select>
-  <button class="btn ghost" id="nextWk">&#9654;</button>
-  <span id="wkBadge" class="badge"></span>
+  <span class="group">
+    <button class="btn btn-secondary btn-sq" id="prevWk" title="Previous week"><span class="ic" data-icon="chevL"></span></button>
+    <select id="weekSel" title="Week"></select>
+    <button class="btn btn-secondary btn-sq" id="nextWk" title="Next week"><span class="ic" data-icon="chevR"></span></button>
+  </span>
+  <span id="wkBadge" class="pill"></span>
   <span class="spacer"></span>
-  <button class="btn ghost" id="resetDemo" title="Mock mode only">Reset demo data</button>
-  <button class="btn ghost" id="unlockBtn">Unlock week</button>
-  <button class="btn" id="submitBtn">Submit week</button>
+  <button class="btn btn-link" id="resetDemo" title="Mock mode only">Reset demo data</button>
+  <button class="btn btn-secondary" id="unlockBtn" title="Make submitted numbers editable again"><span class="ic" data-icon="unlock"></span>Unlock week</button>
+  <button class="btn btn-outline-danger" id="delBtn" title="Delete this entry"><span class="ic" data-icon="trash"></span>Delete entry</button>
+  <button class="btn btn-primary" id="submitBtn"><span class="ic" data-icon="check"></span><span id="submitTxt">Submit week</span></button>
 </div>
-<main class="board">
-  <aside class="side">
-    <div class="box title"><div id="zoneTitle">Zone Leader View</div><div class="meta" id="zoneMeta"></div></div>
+<div class="work">
+  <aside class="panelbox side">
+    <div class="sh"><small>Zone leader view</small><h2 id="zoneName">&nbsp;</h2>
+      <button class="btn btn-outline btn-block" id="addBtn"><span class="ic" data-icon="plus"></span>Add entry</button></div>
     <div class="list" id="list"></div>
-    <button class="box add" id="addBtn">+ Add entry</button>
+    <div class="stat" id="stat"></div>
   </aside>
-  <section id="main"></section>
-</main>
+  <section class="panelbox center">
+    <div class="props" id="props"></div>
+    <div class="fbar"><div class="ref" id="ref"></div><div class="fx">fx</div><div class="txt" id="ftxt"></div></div>
+    <div id="grid"></div>
+  </section>
+  <aside class="panelbox panel" id="panel"></aside>
+</div>
+<div class="ctx" id="ctx" hidden></div>
 <datalist id="areas"></datalist>
-<dialog id="dlg"><div id="dlgMsg"></div><menu><button class="btn ghost" id="dlgNo">Cancel</button><button class="btn" id="dlgYes">OK</button></menu></dialog>
-<script src="../js/config.js"></script><script src="../js/util.js"></script><script src="../js/transform.js"></script>
+<dialog id="dlg" class="metro"><div class="bar"></div><div class="in"><h3 id="dlgTitle"></h3><div id="dlgMsg"></div>
+  <menu><button class="btn btn-secondary" id="dlgNo">Cancel</button><button class="btn btn-primary" id="dlgYes">OK</button></menu></div></dialog>
+<dialog id="insight" class="metro"><div class="bar"></div><div class="in">
+  <button class="x" id="inX" title="Close"><span class="ic" data-icon="close"></span></button>
+  <h3 id="inTitle"></h3><div class="sub" id="inSub"></div>
+  <div class="pivot" id="inPivot"><button data-p="calc">Calculated</button><button data-p="hist">History</button></div>
+  <div id="inBody"></div></div></dialog>
+<script src="../js/config.js"></script><script src="../js/util.js"></script><script src="../js/icons.js"></script><script src="../js/transform.js"></script>
 <script src="../js/mock-data.js"></script><script src="../js/api.js"></script><script src="../js/validation.js"></script>
 <script src="../js/portal.js"></script>
 </body></html>

@@ -15,13 +15,18 @@ The portal (`/portal/`) starts in `mock` mode (`public/js/config.js`): data is g
 (including the sample Google Form payload run through the same transform the backend will use).
 "Reset demo data" in the portal restores it. Set `mode: 'http'` when the API exists.
 
+## Using the portal
+Click a cell and type; arrows/Enter move around. Right-click a cell (or Shift+F10) for the calculated monthly, ward history and fill options.
+Blank cells are errors; OD is a snapshot stat (monthly = value at end of period, not a sum).
+
 ## Layout
 ```
-public/index.html          landing page
+public/index.html          simple landing page
 public/portal/index.html   zone leader portal
 public/css/styles.css
 public/js/config.js        mode, week start, metric list + form question-id mapping
 public/js/util.js          date helpers
+public/js/icons.js         inline SVG icon set
 public/js/transform.js     form payload -> portal entry
 public/js/validation.js    all validation rules (pure functions)
 public/js/api.js           mock adapter + HTTP adapter (backend hooks)

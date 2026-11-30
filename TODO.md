@@ -2,17 +2,25 @@
 
 ## Questions to confirm first
 - [ ] Confirm metric <-> form question mapping in `config.js` (NPBT = New People Being Taught, PM@S = People Being Taught Who Attend Sacrament Meeting, RC@S = New Members Attending Sacrament Meeting, MPLs = Lessons with a Member Participating, OD = People with a Baptismal Date, B/C = People Baptized and Confirmed). Several are guesses.
+- [ ] OD (on date) is a snapshot: monthly = value at end of period, no addition (implemented via `snapshot: true` in `config.js`). Confirm whether other stats' monthly goals are really sums of weekly goals, and what happens when a month's last week straddles into the next month.
 - [ ] Form values look like `actual/goal` (e.g. `1/2`). Confirm that, and whether monthly values come from the form at all or are always calculated.
 - [ ] Reporting week boundaries (Mon-Sun assumed, `weekStartsOn`). Weeks that straddle two months: which month counts?
 - [ ] Sane min/max per metric (current `hardMax`/`softMax` are placeholders).
 - [ ] The sample payload has no ward. How do multi-ward / part-of-ward areas report: one form per ward covered? Does the form get a ward question?
 
 ## Done (frontend, template data)
-- [x] Landing page and portal page in existing site style
+- [x] Simple landing page and portal: entry list on the left, spreadsheet-style grid that fills the window (column letters, row numbers, formula bar), problems panel on the right, light/dark theme via system setting (teal on blue-grey, squared 2019-style admin look), SVG icons only
 - [x] Portal layout: area-ward list, date / ward dropdown / editable area name / delete, 6x4 metric grid
 - [x] Week navigation, previous weeks read-only, submit week, unlock week, add/delete entry
-- [x] Client-side validation (errors block submit, warnings need confirmation)
-- [x] Form-payload -> entry transform, monthly-from-history calculation, mock API + HTTP adapter stubs
+- [x] Client-side validation (errors block submit incl. all blank cells, warnings need confirmation); problems panel jumps to the cell
+- [x] Right-click / Shift+F10 cell menu: calculated monthly breakdown, ward history (chart + table), use calculated value / row / all
+- [x] Keyboard: arrows/Enter move between cells
+- [x] Form-payload -> entry transform, monthly calculation (sum, or snapshot for OD), mock API + HTTP adapter stubs
+
+## Design follow-ups
+- [ ] Bundle a font (Selawik or similar, licence permitting) instead of relying on the system stack
+- [ ] Further mobile polish (grid is usable but dense on phones)
+- [ ] Copy/paste of ranges, undo/redo
 
 ## Backend
 - [ ] Node (or Python) API service; PostgreSQL schema: `form_responses` (raw, existing), `entries` (staging), `final_numbers`, `audit_log`

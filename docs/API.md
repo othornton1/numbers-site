@@ -23,3 +23,5 @@ Every endpoint must check the session user is a zone leader **for that zone** (z
 ```
 Values are strings in the UI (so half-typed input is representable); the server should parse to integers.
 `wa/wg` = weekly actual/goal, `ma/mg` = monthly actual/goal.
+
+`OD` is a snapshot metric: its monthly values equal the latest weekly value, never a sum. The server must apply the same rule (see `snapshot` in `public/js/config.js` and `breakdown()` in `public/js/validation.js`).

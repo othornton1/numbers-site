@@ -29,7 +29,7 @@ window.NS = window.NS || {};
 
   // ---------- Mock adapter ----------
   const curWeek = () => U.weekStart(U.todayLocal());
-  const KEY = () => 'ns_mock_v1_' + curWeek();
+  const KEY = () => 'ns_mock_v2_' + curWeek();
   const rnd = seed => () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
 
   function seed() {
@@ -47,7 +47,7 @@ window.NS = window.NS || {};
         const [g, lo, hi] = spec[m.key], wa = lo + Math.floor(r() * (hi - lo + 1));
         const k = `${p.area}|${p.ward}|${m.key}|${mk}`, t = run[k] = run[k] || { a: 0, g: 0 };
         t.a += wa; t.g += g;
-        metrics[m.key] = { wa: String(wa), wg: String(g), ma: String(t.a), mg: String(t.g) };
+        metrics[m.key] = { wa: String(wa), wg: String(g), ma: String(m.snapshot ? wa : t.a), mg: String(m.snapshot ? g : t.g) };
       }
       entries.push({ id: U.id ? U.id() : U.uid(), zoneId: zone.id, area: p.area, ward: p.ward, date, source: 'form', responseId: 'seed-' + entries.length,
         status: cur ? 'pending' : 'submitted', submittedBy: cur ? null : NS.mock.user.email, submittedAt: cur ? null : wk + 'T20:00:00Z', notes: '', metrics });
@@ -59,7 +59,7 @@ window.NS = window.NS || {};
         const [g, lo, hi] = spec[m.key], wa = lo + Math.floor(r() * (hi - lo + 1));
         const k = `Sac 10th Central|Sac 10th Ward|${m.key}|${mk}`, t = run[k] = run[k] || { a: 0, g: 0 };
         t.a += wa; t.g += g;
-        metrics[m.key] = { wa: String(wa), wg: String(g), ma: String(t.a), mg: String(t.g) };
+        metrics[m.key] = { wa: String(wa), wg: String(g), ma: String(m.snapshot ? wa : t.a), mg: String(m.snapshot ? g : t.g) };
       }
       entries.push({ id: U.uid(), zoneId: zone.id, area: 'Sac 10th Central', ward: 'Sac 10th Ward', date, source: 'form', responseId: 'seed-h' + wk,
         status: 'submitted', submittedBy: NS.mock.user.email, submittedAt: wk + 'T20:00:00Z', notes: '', metrics });
@@ -71,6 +71,7 @@ window.NS = window.NS || {};
     now[3].metrics.OD.wa = '-2';                                            // invalid value (error)
     now[4].metrics['RC@S'].wa = '14';                                       // unusually high (warning)
     now[5].ward = '';                                                       // missing ward (error)
+    now[6].metrics.OD.ma = String(+now[6].metrics.OD.wa + 2);              // OD snapshot mismatch (warning)
     // The raw Google Form payload, imported with the same transform the backend will use
     const p = JSON.parse(JSON.stringify(NS.mock.samplePayload));
     p.submitted_at = U.addDays(cw, 3) + 'T04:01:37.398Z';
@@ -80,7 +81,7 @@ window.NS = window.NS || {};
   }
 
   const load = () => {
-    for (const k of Object.keys(localStorage)) if (k.startsWith('ns_mock_v1_') && k !== KEY()) localStorage.removeItem(k);
+    for (const k of Object.keys(localStorage)) if (k.startsWith('ns_mock_v2_') && k !== KEY()) localStorage.removeItem(k);
     try { const s = localStorage.getItem(KEY()); if (s) return JSON.parse(s); } catch (e) {}
     const d = seed(); save(d); return d;
   };

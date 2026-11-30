@@ -1,0 +1,8 @@
+node_modules/
+.env
+*.log
+# Private structure / access data - never commit
+/data/private/
+/config/*.private.json
+zone-leaders.json
+structure.json
