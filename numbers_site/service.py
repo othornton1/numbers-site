@@ -11,7 +11,9 @@ from anyio import to_thread
 from . import validation
 from .config import Settings
 from .errors import ServiceError
-from .forms import METRICS, norm, parse, payload_to_entry
+from .forms import METRICS, parse, payload_to_entry, zone_for
+from .mapping import FormMapping
+from .util import norm
 from .sources import Source
 from .store import Store
 from .structure import StructureProvider
@@ -23,8 +25,8 @@ def _clip(v, n) -> str:
 
 
 class Service:
-    def __init__(self, s: Settings, source: Source, store: Store, structure: StructureProvider):
-        self.s, self.source, self.store, self.structure = s, source, store, structure
+    def __init__(self, s: Settings, source: Source, store: Store, structure: StructureProvider, mapping: FormMapping):
+        self.s, self.source, self.store, self.structure, self.mapping = s, source, store, structure, mapping
         self._ready, self._lock = False, asyncio.Lock()
 
     async def ensure_ready(self) -> None:
@@ -48,7 +50,7 @@ class Service:
 
     # ---- helpers -----------------------------------------------------------------------------
     async def _base(self, row: dict) -> dict:
-        return payload_to_entry(row["payload"], await self.structure.get(), row["submittedAt"], self.s.time_zone)
+        return payload_to_entry(row["payload"], await self.structure.get(), row["submittedAt"], self.s.time_zone, self.mapping)
 
     @staticmethod
     def clean_fields(inp: dict) -> dict:
@@ -201,12 +203,43 @@ class Service:
                     hist.append({**tmp, **f, "status": "submitted"})
 
     async def unmatched(self, days: int = 60) -> dict:
-        structure, zones, areas = await self.structure.get(), {}, {}
+        """Names in the submissions that the structure/mapping cannot place (fix them in the mapping or structure files)."""
+        structure, zones, stakes, areas = await self.structure.get(), {}, {}, {}
         for r in await self.source.recent(days, 2000):
-            p = parse(r["payload"])
-            zone = next((z for z in structure["zones"] if norm(z["name"]) == norm(p["zoneName"])), None)
+            p = parse(r["payload"], self.mapping)
+            zone = zone_for(structure, p, self.mapping)
             if not zone:
-                k = p["zoneName"] or "(blank)"; zones[k] = zones.get(k, 0) + 1; continue
+                bucket, k = (stakes, p["stake"]) if self.mapping.report_by == "stake" else (zones, p["zoneName"])
+                bucket[k or "(blank)"] = bucket.get(k or "(blank)", 0) + 1; continue
             if not any(norm(a["name"]) == norm(p["area"]) for a in zone["areas"]):
-                k = f"{p['zoneName']} / {p['area'] or '(blank)'}"; areas[k] = areas.get(k, 0) + 1
-        return {"unknownZones": zones, "unknownAreas": areas}
+                k = f"{zone['name']} / {p['area'] or '(blank)'}"; areas[k] = areas.get(k, 0) + 1
+        return {"reportBy": self.mapping.report_by, "unknownZones": zones, "unknownStakes": stakes, "unknownAreas": areas, "structureIssues": structure.get("issues", [])}
+
+    async def form_report(self, days: int = 60) -> dict:
+        """What the form actually contains: every question title/id seen in recent submissions, which part of the mapping
+        uses it, and the values given for zone/stake/area/ward questions. Use it to write the mapping file."""
+        seen: dict[str, dict] = {}
+        values: dict[str, dict[str, int]] = {r: {} for r in ("zone", "stake", "area", "ward")}
+        roles = {**{f"question:{k}": q for k, q in self.mapping.questions.items()}, **{f"metric:{k}": q for k, q in self.mapping.metrics.items()}}
+        rows = await self.source.recent(days, 2000)
+        for r in rows:
+            for qid, a in ((r["payload"].get("answers") or {}).items()):
+                if not isinstance(a, dict):
+                    continue
+                e = seen.setdefault(norm(a.get("title")), {"title": str(a.get("title", "")).strip(), "ids": set(), "count": 0, "samples": []})
+                e["ids"].add(str(qid)); e["count"] += 1
+                v = str(a.get("value", "")).strip()
+                if v and len(e["samples"]) < 4 and v not in e["samples"]:
+                    e["samples"].append(v)
+                for role, q in self.mapping.questions.items():
+                    if role in values and q.matches(qid, a.get("title")) and v:
+                        values[role][v] = values[role].get(v, 0) + 1
+        out_q = []
+        for e in sorted(seen.values(), key=lambda e: -e["count"]):
+            used = [name for name, q in roles.items() if any(q.matches(i, e["title"]) for i in e["ids"])]
+            out_q.append({"title": e["title"], "ids": sorted(e["ids"])[:6], "count": e["count"], "usedFor": used, "samples": e["samples"]})
+        missing = [name for name, q in roles.items() if q and not any(name in o["usedFor"] for o in out_q)]
+        unconfigured = [name for name, q in roles.items() if not q]
+        return {"submissionsChecked": len(rows), "reportBy": self.mapping.report_by, "questions": out_q,
+                "configuredButNotFoundInForm": missing, "notConfigured": unconfigured,
+                "valuesSeen": {k: dict(sorted(v.items(), key=lambda kv: -kv[1])[:200]) for k, v in values.items() if v}}

@@ -25,12 +25,18 @@
   /* ---------- load ---------- */
   async function init() {
     NS.icons.hydrate();
+    $('logout').onclick = async ev => { ev.preventDefault(); const r = await NS.api.logout(); location.href = r?.redirect || NS.config.loginUrl; };
     S.user = await NS.api.getSession();
     if (!S.user) { setTimeout(() => { location.href = `${NS.config.loginUrl}?next=${encodeURIComponent(location.pathname)}`; }, 50); $('grid').innerHTML = `<div class="hintline">You are not signed in. <a href="${esc(NS.config.loginUrl)}?next=${encodeURIComponent(location.pathname)}">Sign in</a></div>`; return; }
     $('who').textContent = S.user.email + (S.user.master ? ' (master)' : '');
     const mb = $('modeBadge'); mb.hidden = false;
     mb.textContent = NS.server ? `${NS.server.debug ? 'Debug · ' : ''}${NS.server.dataSource} data · ${NS.server.authMode} auth` : 'Browser mock data';
     S.structure = await NS.api.getStructure();
+    if (!S.user.zones.length) {          // signed in and allowed, but none of the person's zones exists in the portal's structure
+      const names = (S.user.unmatchedZones || []).join(', ');
+      $('grid').innerHTML = `<div class="hintline" style="border:0;font-size:14px">You are signed in as ${esc(S.user.email)}, but no zone in the portal matches your zone${names ? ` (${esc(names)})` : ''}. It appears once that zone has submissions or is added to the structure.</div>`;
+      $('props').innerHTML = ''; $('panel').innerHTML = ''; return;
+    }
     S.zoneId = S.user.zones[0]; S.week = curWeek();
     $('zoneSel').innerHTML = S.user.zones.map(id => `<option value="${id}">${esc(S.structure.zones.find(z => z.id === id)?.name || id)}</option>`).join('');
     $('zoneSel').style.display = S.user.zones.length > 1 ? '' : 'none';
@@ -92,13 +98,16 @@
 
   function renderProps() {
     const e = cur(); if (!e) { $('props').innerHTML = ''; return; }
-    const lk = locked(e) ? 'disabled' : '', a = zone().areas.find(x => x.name === e.area), wards = a ? a.wards : [];
+    const lk = locked(e) ? 'disabled' : '', a = zone().areas.find(x => x.name === e.area);
+    let wards = a ? a.wards : [];
+    const stake = (S.structure.stakes || []).find(k => k.name === e.stake);          // the form's stake narrows the ward choices
+    if (stake) { const both = wards.filter(w => stake.wards.includes(w)); wards = both.length ? both : (a ? wards : stake.wards); }
     const opts = ['<option value="">Select ward…</option>'].concat((e.ward && !wards.includes(e.ward) ? [e.ward] : []).concat(wards)
       .map(w => `<option ${w === e.ward ? 'selected' : ''}>${esc(w)}</option>`)).join('');
     $('props').innerHTML = `
       <label>Date<input type="date" data-h="date" value="${esc(e.date)}" ${lk}></label>
       <label>Ward<select data-h="ward" ${lk}>${opts}</select></label>
-      <label>Area name<input list="areas" data-h="area" value="${esc(e.area)}" ${lk}></label>`;
+      <label>Area name<input list="areas" data-h="area" value="${esc(e.area)}" ${lk}></label>${e.stake ? `<label>Stake<input value="${esc(e.stake)}" disabled></label>` : ''}`;
   }
 
   function renderGrid() {
@@ -301,7 +310,6 @@
     const go = async w => { S.week = w; S.sel = null; await loadWeek(); };
     $('weekSel').onchange = ev => go(ev.target.value); $('prevWk').onclick = () => go(U.addDays(S.week, -7)); $('nextWk').onclick = () => go(U.addDays(S.week, 7));
     $('zoneSel').onchange = ev => { S.zoneId = ev.target.value; S.sel = null; loadWeek(); };
-    $('logout').onclick = async ev => { ev.preventDefault(); await NS.api.logout(); location.href = NS.config.loginUrl; };
     $('resetDemo').onclick = async () => { await NS.api.resetDemo(); S.sel = null; await loadWeek(); };
     $('submitBtn').onclick = async () => {
       const pend = S.entries.filter(e => !locked(e));

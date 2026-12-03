@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from .auth import current_user
+from .auth import current_master, current_user
 from .errors import ServiceError
 from .util import is_date
 
@@ -55,17 +55,20 @@ async def ready(request: Request):
 async def config(request: Request):
     s = _cfg(request)
     return {"siteName": s.site_name, "siteSubtitle": s.site_subtitle, "dataSource": request.app.state.source.name, "authMode": s.auth_mode,
-            "debug": s.debug, "structureSource": request.app.state.structure.mode, "timeZone": s.time_zone, "weekStartsOn": s.week_starts_on,
+            "debug": s.debug, "structureSource": request.app.state.structure.mode, "reportBy": request.app.state.mapping.report_by, "timeZone": s.time_zone, "weekStartsOn": s.week_starts_on,
             **s.metrics_config}
 
 
-# ---- template logins (debug auth) --------------------------------------------------------------
-@router.get("/auth/users")
+# ---- template logins (only registered when AUTH_MODE=debug) -------------------------------------
+auth_router = APIRouter(prefix="/api")
+
+
+@auth_router.get("/auth/users")
 async def auth_users(request: Request):
     return await request.app.state.auth.public_users()
 
 
-@router.post("/auth/login")
+@auth_router.post("/auth/login")
 async def auth_login(body: LoginIn, request: Request):
     u = await request.app.state.auth.resolve(body.email)
     if not u:
@@ -74,7 +77,7 @@ async def auth_login(body: LoginIn, request: Request):
     return {"ok": True, "email": u["email"]}
 
 
-@router.post("/auth/logout")
+@auth_router.post("/auth/logout")
 async def auth_logout(request: Request):
     request.session.clear()
     return {"ok": True}
@@ -83,7 +86,8 @@ async def auth_logout(request: Request):
 # ---- authenticated -----------------------------------------------------------------------------
 @router.get("/session")
 async def session(user: dict = Depends(current_user)):
-    return {"email": user["email"], "name": user["name"], "master": user["master"], "zones": user["zoneIds"]}
+    return {"email": user["email"], "name": user["name"], "master": user["master"], "zones": user["zoneIds"],
+            "zoneNames": user.get("zoneNames", []), "unmatchedZones": user.get("unmatchedZones", [])}
 
 
 @router.get("/structure")
@@ -133,7 +137,7 @@ async def unlock_week(zone: str, week: str, body: UnlockIn, request: Request, us
 
 
 # ---- debug (DEBUG_ENDPOINTS=1) -----------------------------------------------------------------
-debug = APIRouter(prefix="/api/debug", dependencies=[Depends(current_user)])
+debug = APIRouter(prefix="/api/debug", dependencies=[Depends(current_master)])   # raw data: admins only
 
 
 @debug.get("/status")
@@ -158,6 +162,19 @@ async def dbg_raw(request: Request, days: int = 30, limit: int = 10):
 @debug.get("/unmatched")
 async def dbg_unmatched(request: Request, days: int = 60):
     return await _svc(request).unmatched(days)
+
+
+@debug.get("/form")
+async def dbg_form(request: Request, days: int = 60):
+    return await _svc(request).form_report(days)
+
+
+@debug.get("/mapping")
+async def dbg_mapping(request: Request):
+    st = await request.app.state.structure.get()
+    return {"mapping": request.app.state.mapping.describe(), "issues": st.get("issues", []),
+            "zones": [{"id": z["id"], "name": z["name"], "areas": len(z["areas"]), "stakes": z.get("stakeIds", [])} for z in st["zones"]],
+            "stakes": [{"name": k["name"], "unitNumber": k.get("unitNumber"), "wards": len(k["wards"])} for k in st["stakes"]]}
 
 
 @debug.get("/audit")

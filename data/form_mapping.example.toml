@@ -1,0 +1,42 @@
+# ---------------------------------------------------------------------------------------------------------------
+# WHERE THE INFORMATION COMES FROM IN THE GOOGLE FORM
+#
+# Copy this file to data/private/form_mapping.toml and point FORM_MAPPING_FILE at it in .env. Anything you leave out keeps
+# its built-in default. Restart the app after editing.
+#
+# Questions are matched by their TITLE exactly as written in the form (capitals and extra spaces are ignored). If a title
+# is unreliable you can match by question id instead, or list several: { titles = ["A", "B"], ids = ["123"] }.
+# Not sure what your form calls things?  Open /api/debug/form while signed in as an admin: it lists every question title
+# found in recent submissions, which mapping entry uses it, and the zone/stake/area values people actually chose.
+# ---------------------------------------------------------------------------------------------------------------
+
+# THE TOGGLE. What does the form ask people to pick?
+#   "zone"  the form has a zone question (and an area question)            -> uses [questions].zone
+#   "stake" the form asks for the stake instead of the zone; the zone is   -> uses [questions].stake and [zone_stakes]
+#           worked out from which zone the stake belongs to
+# (The REPORT_BY setting in .env overrides this line.)
+report_by = "zone"
+
+[questions]
+zone  = { title = "Pick your current Zone" }
+stake = { title = "Pick your current Stake" }               # only needed when report_by = "stake" (shown on the entry if present)
+area  = { title = "Pick your current Teaching Area" }
+# ward = { title = "Pick your ward" }                        # optional: take the ward from the form instead of the dropdown
+
+# Where each number comes from. Each answer looks like "actual/goal", for example "3/6".
+[metrics]
+NPBT = { title = "New People Being Taught" }
+"PM@S" = { title = "People Being Taught Who Attend Sacrament Meeting" }
+"RC@S" = { title = "New Members Attending Sacrament Meeting" }
+MPLs = { title = "Lessons with a Member Participating" }
+OD = { title = "People with a Baptismal Date" }
+"B/C" = { title = "People Who Are Baptized and Confirmed" }
+
+# WHICH STAKES BELONG TO WHICH ZONES.  "Zone name" = "list of stakes".
+#   * zone names must match the zone names in the mission directory (the same names your zone leaders have);
+#   * stakes are written as their name or their unit number from the ecclesiastical units table;
+#   * needed when report_by = "stake"; in "zone" mode it fills each area's ward list with the wards of its zone's stakes.
+# If a stake is listed under two zones, entries for that stake go to the zone listed first. /api/debug/mapping shows problems.
+[zone_stakes]
+"Demo Zone A" = ["Demo Stake 1"]
+"Demo Zone B" = ["Demo Stake 2"]

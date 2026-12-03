@@ -1,0 +1,23 @@
+node_modules/
+.env
+*.log
+# Private structure / access data - never commit
+/data/private/
+/config/*.private.json
+zone-leaders.json
+structure.json
+# local config + private data
+.env
+.env.*
+!.env.example
+data/private/
+*.private.json
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+*.db-wal
+*.db-shm
+node_modules/

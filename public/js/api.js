@@ -19,7 +19,8 @@ window.NS = window.NS || {};
     getSession: () => http('GET', '/session', null, { noRedirect: true }).catch(() => null),
     listLoginUsers: () => http('GET', '/auth/users'),
     login: email => http('POST', '/auth/login', { email }),
-    logout: () => http('POST', '/auth/logout'),
+    logout: async () => (NS.server?.authMode === 'cloudflare' ? { redirect: '/cdn-cgi/access/logout' } : http('POST', '/auth/logout')),   // Cloudflare owns the login session
+    sessionStatus: async () => { const r = await fetch(NS.config.apiBase + '/session', { credentials: 'include' }); let body = {}; try { body = await r.json(); } catch (e) {} return { status: r.status, body }; },
     getConfig: () => http('GET', '/config'),
     getStructure: () => http('GET', '/structure'),
     listEntries: ({ zoneId, from, to }) => http('GET', `/zones/${zoneId}/entries?from=${from}&to=${to}`),
@@ -105,6 +106,7 @@ window.NS = window.NS || {};
     listLoginUsers: () => delay(mockUsers()),
     login: async email => { try { localStorage.setItem('ns_mock_user', email); } catch (e) {} return { ok: true, email }; },
     logout: async () => { try { localStorage.removeItem('ns_mock_user'); } catch (e) {} return { ok: true }; },
+    sessionStatus: async () => { const u = mockSession(); return u ? { status: 200, body: u } : { status: 401, body: { error: 'Not signed in' } }; },
     getStructure: () => { const u = mockSession(); const st = NS.mock.structure; return delay({ zones: st.zones.filter(z => u && u.zones.includes(z.id)), stakes: st.stakes }); },
     listEntries: ({ zoneId, from, to }) => delay(load().entries.filter(e => e.zoneId === zoneId && e.date >= from && e.date <= to)),
     createEntry: e => { const d = load(); d.entries.push(e); save(d); return delay(e); },

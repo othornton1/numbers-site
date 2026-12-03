@@ -14,6 +14,21 @@
 (async () => {
   NS.icons.hydrate();
   const esc = NS.util.esc, next = (() => { const n = new URLSearchParams(location.search).get('next') || ''; return /^\/(?!\/)/.test(n) ? n : '../portal/'; })();
+  await NS.ready;
+  if (NS.server && NS.server.authMode === 'cloudflare') {                     // Cloudflare Access did the sign-in; show what the site decided
+    const { status, body } = await NS.api.sessionStatus(), box = document.getElementById('users'), intro = document.getElementById('intro');
+    const out = `<a class="btn btn-outline" href="/cdn-cgi/access/logout">Sign out / use a different account</a>`;
+    if (status === 200) {
+      intro.innerHTML = `Signed in as <b style="color:inherit">${esc(body.email)}</b>${body.master ? ' (admin: all zones)' : ''}.`;
+      const zones = body.zoneNames && body.zoneNames.length ? `Zones: ${esc(body.zoneNames.join(', '))}.` : '';
+      const miss = body.unmatchedZones && body.unmatchedZones.length ? ` No matching zone in the portal yet for: ${esc(body.unmatchedZones.join(', '))}.` : '';
+      box.innerHTML = `<div class="ft" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="t-mute" style="flex:1">${zones}${miss}</span><a class="btn btn-primary" href="${esc(next)}">Open the portal</a>${out}</div>`;
+    } else {
+      intro.innerHTML = `<b style="color:var(--err)">${status === 403 ? 'Access denied' : 'Sign-in problem'}</b> ${body.email ? `for ${esc(body.email)}` : ''}`;
+      box.innerHTML = `<div class="ft"><p style="margin:0 0 12px">${esc(body.error || 'Unknown error')}</p>${status === 403 ? '<p class="t-mute" style="margin:0 0 12px">If this looks wrong, ask an admin to check that your email is in the mission directory with a zone leader role.</p>' : ''}${out}</div>`;
+    }
+    return;
+  }
   let users; try { users = await NS.api.listLoginUsers(); } catch (e) { document.getElementById('intro').textContent = 'Sign-in is not available: ' + e.message; return; }
   document.getElementById('intro').innerHTML = `<b style="color:inherit">Template logins (debug).</b> Pick who to act as. These are placeholders: real single sign-on is not built yet.${NS.config.mode === 'mock' ? ' (Browser mock data: no server detected.)' : ''}`;
   document.getElementById('users').innerHTML = users.map(u => `<div class="ft" style="display:flex;align-items:center;gap:14px">

@@ -22,4 +22,4 @@ def test_identifiers_secret_and_workers():
     assert any("WORKERS" in p for p in settings(secret_key="", workers=2).problems())
     assert any("at least 32" in p for p in settings(secret_key="short").problems())
     assert any("SECRET_KEY is required" in p for p in settings(debug=False, secret_key="").problems())
-    assert any("not implemented" in p for p in settings(auth_mode="sso").problems())
+    assert any("not supported" in p for p in settings(auth_mode="sso").problems())
