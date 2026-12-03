@@ -1,0 +1,29 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · Numbers</title><link rel="stylesheet" href="../css/styles.css"></head>
+<body>
+<nav class="nav"><a class="brand" href="../"><span class="ic" data-icon="sheet"></span>Numbers</a><a class="lnk" href="../">Home</a><span class="grow"></span></nav>
+<main class="cards" style="grid-template-columns:1fr;max-width:760px;margin-top:32px">
+  <div class="card">
+    <div class="hd"><span class="ic" data-icon="user"></span>Sign in</div>
+    <div class="bd" id="intro">Loading…</div>
+    <div id="users"></div>
+  </div>
+</main>
+<script src="../js/config.js"></script><script src="../js/util.js"></script><script src="../js/transform.js"></script><script src="../js/mock-data.js"></script><script src="../js/api.js"></script><script src="../js/icons.js"></script>
+<script>
+(async () => {
+  NS.icons.hydrate();
+  const esc = NS.util.esc, next = (() => { const n = new URLSearchParams(location.search).get('next') || ''; return /^\/(?!\/)/.test(n) ? n : '../portal/'; })();
+  let users; try { users = await NS.api.listLoginUsers(); } catch (e) { document.getElementById('intro').textContent = 'Sign-in is not available: ' + e.message; return; }
+  document.getElementById('intro').innerHTML = `<b style="color:inherit">Template logins (debug).</b> Pick who to act as. These are placeholders: real single sign-on is not built yet.${NS.config.mode === 'mock' ? ' (Browser mock data: no server detected.)' : ''}`;
+  document.getElementById('users').innerHTML = users.map(u => `<div class="ft" style="display:flex;align-items:center;gap:14px">
+    <div style="flex:1;min-width:0"><div style="font-weight:500">${esc(u.name)}${u.master ? ' <span class="badge">sees every zone</span>' : ''}</div>
+    <div class="t-mute" style="font-size:12px">${esc(u.email)} &middot; ${esc(u.zones.join(', ') || 'no zones')}</div></div>
+    <button class="btn ${u.master ? 'btn-primary' : 'btn-outline'}" data-email="${esc(u.email)}">Sign in</button></div>`).join('');
+  document.getElementById('users').onclick = async ev => {
+    const b = ev.target.closest('button[data-email]'); if (!b) return;
+    await NS.api.login(b.dataset.email); location.href = next;
+  };
+})();
+</script>
+</body></html>

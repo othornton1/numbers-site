@@ -1,25 +1,32 @@
-# API contract expected by the frontend (`mode: 'http'`)
+# API
 
-All endpoints are JSON, cookie-session authenticated (`credentials: include`). 401 -> frontend redirects to `/auth/login?next=...`.
-Every endpoint must check the session user is a zone leader **for that zone** (zone from the entry, not from the request body).
+JSON over HTTP (FastAPI; interactive docs at `/api/docs` when `DEBUG=1`). Debug auth: `/api/auth/login` sets a signed session cookie
+(`numbers_session`). Routes other than config/auth/health/ready return 401 without it. The user must be a zone leader of the zone they touch, or 403.
+Writes are rejected (403) when the `Origin` header is not the site itself (CSRF). Errors are `{"error": "...", "details": [...]}`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/session` | `{email, name, zones:[zoneId]}` or 401 |
-| GET | `/api/structure` | `{zones:[{id,name,areas:[{name,wards:[]}]}], stakes:[{id,name,wards:[]}]}` filtered to what the user may see |
-| GET | `/api/zones/:zone/entries?from=YYYY-MM-DD&to=YYYY-MM-DD` | entries with `date` in range (portal asks for the week, plus the month-to-date before it as history) |
-| POST | `/api/zones/:zone/entries` | create manual entry |
-| PUT | `/api/entries/:id` | save edits (reject if `status==='submitted'`) |
-| DELETE | `/api/entries/:id` | delete (reject if submitted); keep an audit row |
-| POST | `/api/zones/:zone/weeks/:weekStart/submit` | body `{ids:[]}`; server re-validates, copies to final tables, marks submitted |
-| POST | `/api/zones/:zone/weeks/:weekStart/unlock` | body `{reason}`; audit-logged |
+| GET | `/api/health`, `/api/ready`, `/api/config` | liveness; database check (503 if down); site text, data source, auth mode, time zone, metric definitions |
+| GET | `/api/auth/users` | template logins (debug auth only) |
+| POST | `/api/auth/login` `{email}` / `/api/auth/logout` | set / clear the cookie |
+| GET | `/api/session` | `{email,name,master,zones:[zoneId]}` |
+| GET | `/api/structure` | zones (and stakes) the user may see |
+| GET | `/api/zones/:zone/entries?from=YYYY-MM-DD&to=YYYY-MM-DD` | entries whose date is in range |
+| POST | `/api/zones/:zone/entries` | create a manual entry |
+| PUT | `/api/entries/:id` | save edits (409 if submitted) |
+| DELETE | `/api/entries/:id` | delete (409 if submitted) |
+| POST | `/api/zones/:zone/weeks/:weekStart/submit` `{ids}` | re-validates server-side; 422 with `details` if any error |
+| POST | `/api/zones/:zone/weeks/:weekStart/unlock` `{reason}` | audit-logged |
+| GET | `/api/debug/*` | status, raw, unmatched, audit (`DEBUG_ENDPOINTS=1` only) |
 
-## Entry shape
+## Entry
 ```json
-{ "id":"...", "zoneId":"elk-grove", "area":"Elk Grove 2", "ward":"Elk Grove 3rd Ward", "date":"2026-11-26",
-  "source":"form|manual", "responseId":"...", "status":"pending|submitted", "notes":"",
+{ "id":"<response id or m-...>", "zoneId":"demo-zone-a", "area":"Demo Area A2", "ward":"Demo Ward 3", "date":"2026-11-26",
+  "source":"form|manual", "responseId":"...", "status":"pending|submitted", "notes":"", "edited":false,
   "submittedBy":null, "submittedAt":null,
-  "metrics": { "NPBT": {"wa":"6","wg":"6","ma":"21","mg":"24"}, "PM@S": {...}, "RC@S": {...}, "MPLs": {...}, "OD": {...}, "B/C": {...} } }
+  "metrics": { "NPBT": {"wa":"6","wg":"6","ma":"21","mg":"24"}, "PM@S": {}, "RC@S": {}, "MPLs": {}, "OD": {}, "B/C": {} },
+  "original": { "area":"", "ward":"", "date":"", "metrics":{} } }
 ```
-Values are strings in the UI (so half-typed input is representable); the server should parse to integers.
-`wa/wg` = weekly actual/goal, `ma/mg` = monthly actual/goal.
+`wa/wg` weekly actual/goal, `ma/mg` monthly actual/goal. Values are strings. Form answers look like `actual/goal`.
+`OD` is a snapshot stat: monthly = the latest weekly value, never a sum (`snapshot` in `public/js/config.js`).
+Entry date = the submission's local date (`TIME_ZONE`), editable by the zone leader.

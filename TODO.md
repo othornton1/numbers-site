@@ -1,48 +1,47 @@
 # TODO
 
-## Questions to confirm first
-- [ ] Confirm metric <-> form question mapping in `config.js` (NPBT = New People Being Taught, PM@S = People Being Taught Who Attend Sacrament Meeting, RC@S = New Members Attending Sacrament Meeting, MPLs = Lessons with a Member Participating, OD = People with a Baptismal Date, B/C = People Baptized and Confirmed). Several are guesses.
-- [ ] Form values look like `actual/goal` (e.g. `1/2`). Confirm that, and whether monthly values come from the form at all or are always calculated.
-- [ ] Reporting week boundaries (Mon-Sun assumed, `weekStartsOn`). Weeks that straddle two months: which month counts?
-- [ ] Sane min/max per metric (current `hardMax`/`softMax` are placeholders).
-- [ ] The sample payload has no ward. How do multi-ward / part-of-ward areas report: one form per ward covered? Does the form get a ward question?
+(No names, ids or credentials belong in this file. Those live in `.env` and `data/private/`.)
 
-## Done (frontend, template data)
-- [x] Landing page and portal page in existing site style
-- [x] Portal layout: area-ward list, date / ward dropdown / editable area name / delete, 6x4 metric grid
-- [x] Week navigation, previous weeks read-only, submit week, unlock week, add/delete entry
-- [x] Client-side validation (errors block submit, warnings need confirmation)
-- [x] Form-payload -> entry transform, monthly-from-history calculation, mock API + HTTP adapter stubs
+## Open questions
+- [ ] Confirm the metric <-> form question mapping (`public/js/config.js`, matched by question title).
+- [ ] OD is a snapshot stat. Confirm other stats' monthly goals are sums of weekly goals, and how a week that straddles two months is counted.
+- [ ] Reporting week boundaries (Monday start assumed, `WEEK_STARTS_ON`) and which week a late/early submission belongs to.
+- [ ] Plausible min/max per metric (`hardMax`/`softMax` are placeholders).
+- [ ] How areas covering several wards (or part of a ward) report: one form per ward, or does the form need a ward question? Today the ward is picked by the zone leader.
+- [ ] Real structure file shape: adapt `server/structure.js` to the existing private JSON.
 
-## Backend
-- [ ] Node (or Python) API service; PostgreSQL schema: `form_responses` (raw, existing), `entries` (staging), `final_numbers`, `audit_log`
-- [ ] Importer: raw payload -> staged entry (same logic as `transform.js`), idempotent on `response_id`, handle re-submissions/edits of a form
-- [ ] Server-side validation (duplicate of `validation.js`; never trust the browser); share rules via one spec if possible
-- [ ] Submit endpoint: transactional copy to final tables, lock rows, record who/when
-- [ ] Unlock with reason + audit log; maybe restrict to senior roles
-- [ ] Private config loader: zones/areas and stakes/wards JSON, zone-leader emails (outside the repo, mounted on the LXC)
-- [ ] Structure validation: every area-ward pair exists in both the zone and stake JSON
-- [ ] Zone changes over time (areas/wards rename, split, move zones): store structure versions or effective dates
+## Done
+- [x] Static frontend: landing, login, portal (entry list, spreadsheet grid, problems panel, right-click calculated/history menu), light/dark; works under any URL prefix
+- [x] Python backend (FastAPI/uvicorn, multi-worker safe): read-only Postgres source, form-id filtering, title-based payload parsing, fake data source
+- [x] Edits/submissions/audit in SQLite (WAL, atomic updates); signed session cookies, CSRF origin check, security headers
+- [x] Server-side validation on submit = Python port of the browser rules, locked together by golden fixtures generated from the JS
+- [x] Template logins: master (all zones) + one per zone; optional private users file
+- [x] Debug endpoints, debug badge in the portal, pytest suite (API, config, store, parity, Postgres), systemd + nginx examples
 
-## Auth
-- [ ] SSO with churchofjesuschrist.org (confirm OIDC/OAuth availability and how to register the app)
-- [ ] Map verified email -> zone(s); deny by default; session cookies (httpOnly, secure, sameSite), CSRF protection
-- [ ] Admin role to manage zone leader assignments (later)
+## Next: data
+- [ ] Decide where final numbers live (own Postgres tables with migrations, written by a separate role) and move submitted data there; the SQLite store is staging only
+- [ ] Idempotent importer for new form rows, and handling of re-submitted forms for the same area/week
+- [ ] Backfill history so monthly calculations work for months before the site existed
+- [ ] Structure: load real file, check every area-ward pair against the stake/ward list, version it over time (renames, splits, moves)
+- [ ] Show original form values next to edited ones; per-entry change history
 
-## Portal features
-- [ ] Unsaved/saving/saved indicator and conflict handling if two ZLs edit the same entry
-- [ ] Missing-report check: areas/wards in the zone with no entry this week
-- [ ] Checks across weeks: monthly goal changes mid-month, big week-over-week swings, actual > goal trends
-- [ ] Per-entry change history (who changed what, original form value vs. edited value, show original)
-- [ ] Zone summary view/totals; export week to CSV
-- [ ] Keyboard navigation in the grid (Tab/Enter/arrows), mobile layout polish, accessibility pass
-- [ ] Optional: comments/notes visible to the next ZL
+## Next: auth
+- [ ] Quickest real sign-in: put an OIDC/SSO proxy in front (e.g. oauth2-proxy) and add a trusted-header auth mode (email header + trusted proxy IPs + users file); or native OIDC in the app
+- [ ] SSO sign-in (OIDC) replacing the template logins; confirm how to register the app with the provider
+- [ ] Map verified emails to zones from a private file; deny by default; session cookies (httpOnly, secure, sameSite) + CSRF protection
+- [ ] Remove debug auth/endpoints from production builds; require a reason when unlocking; limit who may unlock
 
-## Deployment (Proxmox LXC)
-- [ ] LXC with Postgres (or separate DB host), app service (systemd), nginx reverse proxy + TLS
-- [ ] Env/secret handling, backups (pg_dump + offsite), log rotation
-- [ ] CI: lint + tests on push; simple deploy script
+## Next: portal
+- [ ] Missing-report check (areas/wards with no entry this week); week-over-week anomaly checks
+- [ ] Concurrent-edit protection; saving indicator; undo
+- [ ] Zone summary/totals and CSV export
+- [ ] Mobile polish; keyboard shortcuts (copy/paste ranges); accessibility pass
 
-## Later sections
-- [ ] Historical explorer, key-indicator reports (per stake with ward pages, whole mission), admin pages
-- [ ] Tests: unit tests for validation/transform, browser tests for the portal
+## Deployment (LXC)
+- [ ] Follow docs/DEPLOY.md; SELECT-only database role; scheduled backups of the SQLite file and a restore test
+- [ ] CI: pytest + `node tools/gen_golden.cjs --check` on every push
+- [ ] Content-security-policy header (needs the inline scripts/styles removed), structured JSON logs, rate limiting
+- [ ] NiceGUI: mount into the main site (documented, untested inside NiceGUI) and/or rebuild the pages natively on `Service`
+
+## Later
+- [ ] Historical explorer, reports, admin pages

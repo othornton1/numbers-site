@@ -1,0 +1,133 @@
+"""Settings come from the environment / .env (see .env.example). Nothing sensitive has a default."""
+from __future__ import annotations
+
+import json
+import os
+import re
+from functools import cached_property
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parent.parent
+SHARED = ROOT / "shared"
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _path(p: str) -> Path | None:
+    if not p:
+        return None
+    q = Path(p)
+    return q if q.is_absolute() else ROOT / q
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore", case_sensitive=False)
+
+    # server
+    host: str = "127.0.0.1"          # loopback by default; debug auth must never be reachable from a network by accident
+    port: int = 3000
+    workers: int = 1
+    log_level: str = "info"
+    forwarded_allow_ips: str = "127.0.0.1"   # reverse proxies whose X-Forwarded-* headers we trust
+    debug: bool = False
+    debug_endpoints: bool | None = None      # defaults to DEBUG
+    site_name: str = "Mission numbers"
+    site_subtitle: str = "Weekly statistics: entry, validation and history, in one place."
+    time_zone: str = "America/Los_Angeles"
+    week_starts_on: int = 1                   # 0 = Sunday, 1 = Monday
+
+    # auth
+    auth_mode: str = "debug"                  # only "debug" (template logins) exists so far
+    debug_autologin: str = ""
+    users_file: str = ""
+    secret_key: str = ""                      # signs the session cookie (required with multiple workers)
+    session_https_only: bool = False          # set true behind TLS
+    allowed_origins: str = ""                 # extra origins allowed to POST (comma separated); same-origin always allowed
+    allow_debug_auth_on_network: bool = False
+
+    # data
+    data_source: str = "fake"                 # fake | postgres
+    structure_source: str = ""                # file | derived | fake
+    structure_file: str = ""
+    store_path: str = "data/private/app.db"   # SQLite file for edits/submissions/audit (":memory:" for throwaway)
+    database_url: str = ""
+    pghost: str = ""
+    pgport: int | None = None
+    pguser: str = ""
+    pgpassword: str = ""
+    pgdatabase: str = ""
+    db_ssl: str = ""                          # "" (libpq default) | disable | require (verify certificate) | no-verify (encrypt only)
+    db_pool_size: int = 4
+    db_schema: str = ""
+    db_table: str = ""
+    db_payload_column: str = "payload"
+    db_submitted_column: str = "submitted_at"
+    weekly_form_id: str = ""
+    weekly_form_type: str = ""
+
+    @property
+    def show_debug_endpoints(self) -> bool:
+        return self.debug if self.debug_endpoints is None else self.debug_endpoints
+
+    @cached_property
+    def metrics_config(self) -> dict:
+        return json.loads((SHARED / "metrics.json").read_text())
+
+    @property
+    def structure_path(self) -> Path | None:
+        return _path(self.structure_file)
+
+    @property
+    def users_path(self) -> Path | None:
+        return _path(self.users_file)
+
+    @property
+    def store_file(self) -> str:
+        if self.store_path == ":memory:":
+            return ":memory:"
+        return str(_path(self.store_path))
+
+    @property
+    def origins(self) -> set[str]:
+        return {o.strip().rstrip("/").lower() for o in self.allowed_origins.split(",") if o.strip()}
+
+    def problems(self) -> list[str]:
+        p: list[str] = []
+        if self.auth_mode != "debug":
+            p.append(f"AUTH_MODE={self.auth_mode} is not implemented yet (only 'debug'). SSO is on the TODO list.")
+        if self.data_source not in ("fake", "postgres"):
+            p.append("DATA_SOURCE must be 'fake' or 'postgres'.")
+        if self.data_source == "postgres":
+            if not self.weekly_form_id:
+                p.append("WEEKLY_FORM_ID is required when DATA_SOURCE=postgres.")
+            if not self.database_url and not (self.pghost and self.pgdatabase):
+                p.append("Set DATABASE_URL (or PGHOST + PGDATABASE [+ PGUSER, PGPASSWORD]) when DATA_SOURCE=postgres.")
+            for name in ("db_schema", "db_table"):
+                if not getattr(self, name):
+                    p.append(f"{name.upper()} is required when DATA_SOURCE=postgres.")
+            for name in ("db_schema", "db_table", "db_payload_column", "db_submitted_column"):
+                v = getattr(self, name)
+                if v and not _IDENT.match(v):
+                    p.append(f"{name.upper()} must be a plain SQL identifier (letters, digits, underscore).")
+            if self.auth_mode == "debug" and self.host not in LOOPBACK and not self.allow_debug_auth_on_network:
+                p.append("Refusing to serve REAL data with debug auth on a non-loopback HOST. Keep HOST=127.0.0.1 "
+                         "(use an SSH tunnel) until SSO exists, or set ALLOW_DEBUG_AUTH_ON_NETWORK=1 if you accept the risk.")
+        if self.structure_source and self.structure_source not in ("file", "derived", "fake"):
+            p.append("STRUCTURE_SOURCE must be file, derived or fake.")
+        if self.structure_source == "file" and not self.structure_file:
+            p.append("STRUCTURE_SOURCE=file needs STRUCTURE_FILE.")
+        if self.workers > 1 and not self.secret_key:
+            p.append("SECRET_KEY is required when WORKERS > 1 (all workers must share the session signing key).")
+        if self.secret_key and len(self.secret_key) < 32:
+            p.append("SECRET_KEY should be at least 32 characters (try: python -c 'import secrets;print(secrets.token_urlsafe(48))').")
+        if not self.debug and not self.secret_key:
+            p.append("SECRET_KEY is required when DEBUG is off.")
+        return p
+
+
+def load_settings(env_file: str | os.PathLike | None = None, **overrides) -> Settings:
+    """Environment variables win over the .env file. ENV_FILE selects a different file."""
+    f = env_file or os.environ.get("ENV_FILE") or ROOT / ".env"
+    return Settings(_env_file=str(f) if Path(f).exists() else None, **overrides)

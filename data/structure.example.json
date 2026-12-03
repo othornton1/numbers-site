@@ -1,0 +1,11 @@
+{
+  "zones": [
+    { "id": "demo-zone-a", "name": "Demo Zone A", "areas": [
+      { "name": "Demo Area A1", "wards": ["Demo Ward 1"] },
+      { "name": "Demo Area A2", "wards": ["Demo Ward 2", "Demo Ward 3"] }
+    ] }
+  ],
+  "stakes": [
+    { "id": "demo-stake-1", "name": "Demo Stake 1", "wards": ["Demo Ward 1", "Demo Ward 2", "Demo Ward 3"] }
+  ]
+}

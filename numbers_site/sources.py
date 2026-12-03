@@ -1,0 +1,176 @@
+"""Where form submissions come from: read-only Postgres, or generated fake data. Both return rows shaped
+{"payload": dict, "submittedAt": datetime} and share one interface."""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timezone
+from typing import Protocol
+
+from .config import SHARED, Settings
+from .errors import ServiceError
+from .forms import METRICS
+from .util import add_days, local_date, today_local, week_start
+
+log = logging.getLogger("numbers_site.db")
+
+
+class Source(Protocol):
+    name: str
+    async def open(self) -> None: ...
+    async def close(self) -> None: ...
+    async def ping(self) -> bool: ...
+    async def by_date_range(self, frm: str, to: str) -> list[dict]: ...
+    async def by_response_ids(self, ids: list[str]) -> list[dict]: ...
+    async def recent(self, days: int = 60, limit: int = 500) -> list[dict]: ...
+    async def stats(self) -> dict: ...
+
+
+class PgSource:
+    """SELECT-only access to the submissions table through a small async connection pool. The session is set
+    read-only and has a statement timeout, so even a bug cannot modify the source data."""
+    name = "postgres"
+
+    def __init__(self, s: Settings):
+        from psycopg import sql
+        from psycopg_pool import AsyncConnectionPool
+        self.s, self.sql = s, sql
+        kw: dict = {"options": "-c default_transaction_read_only=on -c statement_timeout=15000",
+                    "application_name": "numbers-site", "connect_timeout": 8}
+        if not s.database_url:
+            kw.update(host=s.pghost, dbname=s.pgdatabase)
+            if s.pgport: kw["port"] = s.pgport
+            if s.pguser: kw["user"] = s.pguser
+            if s.pgpassword: kw["password"] = s.pgpassword
+        mode = {"disable": "disable", "require": "verify-full", "no-verify": "require"}.get(s.db_ssl.lower())
+        if mode: kw["sslmode"] = mode
+        self.pool = AsyncConnectionPool(conninfo=s.database_url, kwargs=kw, min_size=1, max_size=s.db_pool_size, open=False, timeout=10)
+        self.table = sql.SQL("{}.{}").format(sql.Identifier(s.db_schema), sql.Identifier(s.db_table))
+        self.payload = sql.SQL("{}::jsonb").format(sql.Identifier(s.db_payload_column))
+        self.sub = sql.Identifier(s.db_submitted_column)
+        self.where = [sql.SQL("{}->>'form_id' = %s").format(self.payload)]
+        self.args: list = [s.weekly_form_id]
+        if s.weekly_form_type:
+            self.where.append(sql.SQL("{}->>'form_type' = %s").format(self.payload)); self.args.append(s.weekly_form_type)
+
+    async def open(self) -> None:
+        await self.pool.open(wait=False)
+
+    async def close(self) -> None:
+        await self.pool.close()
+
+    async def _run(self, query, params):
+        from psycopg import Error
+        from psycopg_pool import PoolTimeout
+        log.debug("query with %d parameter(s)", len(params or []))
+        try:
+            async with self.pool.connection() as conn:
+                cur = await conn.execute(query, params)
+                return await cur.fetchall()
+        except (Error, PoolTimeout) as e:
+            log.error("database error: %s", e.__class__.__name__)
+            raise ServiceError(503, "The submissions database is unavailable right now.") from e
+
+    def _q(self, extra=None):
+        parts = list(self.where) + ([extra] if extra is not None else [])
+        return self.sql.SQL(" AND ").join(parts)
+
+    @staticmethod
+    def _row(r) -> dict:
+        p = r[0]
+        return {"payload": json.loads(p) if isinstance(p, str) else p, "submittedAt": r[1]}
+
+    async def ping(self) -> bool:
+        try:
+            await self._run(self.sql.SQL("SELECT 1"), None)
+            return True
+        except ServiceError:
+            return False
+
+    async def by_date_range(self, frm, to):
+        q = self.sql.SQL("SELECT {p}, {s} FROM {t} WHERE {w} AND ({s} AT TIME ZONE %s)::date BETWEEN %s::date AND %s::date ORDER BY {s}").format(
+            p=self.payload, s=self.sub, t=self.table, w=self._q())
+        return [self._row(r) for r in await self._run(q, [*self.args, self.s.time_zone, frm, to])]
+
+    async def by_response_ids(self, ids):
+        if not ids:
+            return []
+        q = self.sql.SQL("SELECT {p}, {s} FROM {t} WHERE {w} AND {p}->>'response_id' = ANY(%s::text[])").format(
+            p=self.payload, s=self.sub, t=self.table, w=self._q())
+        return [self._row(r) for r in await self._run(q, [*self.args, list(ids)])]
+
+    async def recent(self, days=60, limit=500):
+        q = self.sql.SQL("SELECT {p}, {s} FROM {t} WHERE {w} AND {s} >= now() - (%s::int * interval '1 day') ORDER BY {s} DESC LIMIT %s").format(
+            p=self.payload, s=self.sub, t=self.table, w=self._q())
+        return [self._row(r) for r in await self._run(q, [*self.args, int(days), int(limit)])]
+
+    async def stats(self):
+        q = self.sql.SQL("SELECT count(*)::int, min({s}), max({s}) FROM {t} WHERE {w}").format(s=self.sub, t=self.table, w=self._q())
+        n, first, last = (await self._run(q, self.args))[0]
+        total = (await self._run(self.sql.SQL("SELECT count(*)::int FROM {t}").format(t=self.table), None))[0][0]
+        return {"matchingRows": n, "firstSubmittedAt": first.isoformat() if first else None,
+                "lastSubmittedAt": last.isoformat() if last else None, "totalRowsInTable": total}
+
+
+class FakeSource:
+    """Generated submissions in the same raw shape as the real rows, so the whole import path is exercised."""
+    name = "fake"
+
+    def __init__(self, s: Settings):
+        self.tz = s.time_zone
+        self.rows: list[dict] = []
+        demo = json.loads((SHARED / "demo_structure.json").read_text())
+        seed = [7]
+
+        def rnd():
+            seed[0] = (seed[0] * 1664525 + 1013904223) % 4294967296
+            return seed[0] / 4294967296
+
+        def ri(lo, hi): return lo + int(rnd() * (hi - lo + 1))
+        today = today_local(self.tz); cw = week_start(today, s.week_starts_on); n = [0]
+
+        def make(zone, area, date, vals, area_q=1):
+            a, q = {}, [0]
+            def add(title, value): q[0] += 1; a[f"fq{q[0]}"] = {"title": title, "value": str(value)}
+            add("Service Hours", ri(0, 6)); add("Pre-planned Lessons", ri(0, 20)); add("Do you have friend baptismal updates this week?", "No")
+            add("Pick your current Zone", zone); a[f"fa{area_q}"] = {"title": "Pick your current Teaching Area", "value": area}
+            for m in METRICS: add(m["formTitle"] + " ", vals[m["key"]])
+            n[0] += 1
+            when = datetime.fromisoformat(f"{date}T18:00:00+00:00")
+            self.rows.append({"payload": {"answers": a, "form_id": "FAKE_FORM", "form_type": "weekly_numbers",
+                                          "response_id": f"fake-{n[0]}", "submitted_at": when.isoformat().replace("+00:00", "Z")}, "submittedAt": when})
+
+        spec = {"NPBT": (6, 2, 8), "PM@S": (3, 0, 4), "RC@S": (2, 0, 3), "MPLs": (8, 3, 10), "OD": (1, 0, 2), "B/C": (1, 0, 2)}
+        for w in range(-5, 1):
+            date = add_days(cw, 7 * w + 3)
+            if date > today: date = today               # current week: pretend they submitted today
+            for z in demo["zones"]:
+                for a in z["areas"]:
+                    make(z["name"], a["name"], date, {k: f"{ri(lo, hi)}/{g}" for k, (g, lo, hi) in spec.items()}, 1 if z["id"] == "demo-zone-a" else 2)
+        cur = add_days(cw, 3); cur = today if cur > today else cur
+        odd = {"NPBT": "99/0", "PM@S": "1/2", "RC@S": "0/1", "MPLs": "3/8", "OD": "1/1", "B/C": "0/1"}
+        ok = {"NPBT": "3/6", **{k: v for k, v in odd.items() if k != "NPBT"}}
+        make(demo["zones"][0]["name"], "Demo Area A1", cur, odd)                                    # duplicate + absurd value
+        make(demo["zones"][0]["name"], "Demo Area ZZ (not in structure)", cur, ok)
+        make("Unknown Zone", "Demo Area A1", cur, ok)
+
+    async def open(self): ...
+    async def close(self): ...
+    async def ping(self): return True
+
+    async def by_date_range(self, frm, to):
+        return [r for r in self.rows if frm <= local_date(r["submittedAt"], self.tz) <= to]
+
+    async def by_response_ids(self, ids):
+        return [r for r in self.rows if r["payload"]["response_id"] in ids]
+
+    async def recent(self, days=60, limit=500):
+        return self.rows[-limit:]
+
+    async def stats(self):
+        return {"matchingRows": len(self.rows), "firstSubmittedAt": self.rows[0]["submittedAt"].isoformat(),
+                "lastSubmittedAt": self.rows[-1]["submittedAt"].isoformat(), "totalRowsInTable": len(self.rows)}
+
+
+def make_source(s: Settings) -> Source:
+    return PgSource(s) if s.data_source == "postgres" else FakeSource(s)
