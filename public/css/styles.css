@@ -66,6 +66,7 @@ select,input{font:14px var(--ui);color:var(--text)}
 .props input:focus,.props select:focus,.toolbar select:focus{outline:0;border-color:var(--primary);box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) 30%,transparent)}
 .pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:2px;font:500 11px var(--ui);text-transform:uppercase;letter-spacing:.07em;background:var(--lock);color:#fff;margin-left:4px}
 .pill.open{background:var(--ok)}.pill.part{background:var(--warn);color:#2b2000}.pill.none{background:var(--hd);color:var(--mute)}.pill .ic{width:12px;height:12px}
+.pill.dbg{background:var(--warn-bg);color:var(--warn-tx);border:1px solid var(--warn-bd)}.pill[hidden]{display:none}
 .spacer{flex:1}
 .work{flex:1;min-height:0;display:grid;grid-template-columns:clamp(230px,18vw,320px) minmax(0,1fr) clamp(270px,22vw,400px);gap:16px;padding:16px}
 .panelbox{background:var(--surface);border:1px solid var(--line);border-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,.12);display:flex;flex-direction:column;min-height:0;min-width:0}

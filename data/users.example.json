@@ -1,0 +1,4 @@
+[
+  { "email": "someone@example.invalid", "name": "Example Zone Leader", "zones": ["Demo Zone A"] },
+  { "email": "assistant@example.invalid", "name": "Example Two-Zone Leader", "zones": ["Demo Zone A", "demo-zone-b"] }
+]

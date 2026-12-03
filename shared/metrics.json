@@ -1,0 +1,51 @@
+{
+  "metrics": [
+    {
+      "key": "NPBT",
+      "label": "NPBT",
+      "formTitle": "New People Being Taught",
+      "hardMax": 40,
+      "softMax": 20
+    },
+    {
+      "key": "PM@S",
+      "label": "PM@S",
+      "formTitle": "People Being Taught Who Attend Sacrament Meeting",
+      "hardMax": 30,
+      "softMax": 15
+    },
+    {
+      "key": "RC@S",
+      "label": "RC@S",
+      "formTitle": "New Members Attending Sacrament Meeting",
+      "hardMax": 20,
+      "softMax": 10
+    },
+    {
+      "key": "MPLs",
+      "label": "MPLs",
+      "formTitle": "Lessons with a Member Participating",
+      "hardMax": 40,
+      "softMax": 20
+    },
+    {
+      "key": "OD",
+      "label": "OD",
+      "formTitle": "People with a Baptismal Date",
+      "hardMax": 15,
+      "softMax": 8,
+      "snapshot": true
+    },
+    {
+      "key": "B/C",
+      "label": "B/C",
+      "formTitle": "People Who Are Baptized and Confirmed",
+      "hardMax": 10,
+      "softMax": 5
+    }
+  ],
+  "formQuestions": {
+    "zone": "Pick your current Zone",
+    "area": "Pick your current Teaching Area"
+  }
+}

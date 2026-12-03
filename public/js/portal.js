@@ -26,13 +26,14 @@
   async function init() {
     NS.icons.hydrate();
     S.user = await NS.api.getSession();
-    if (!S.user) { $('grid').innerHTML = `<div class="hintline">You are not signed in. <a href="${esc(NS.config.loginUrl)}">Sign in with your church account</a></div>`; return; }
-    $('who').textContent = S.user.email;
+    if (!S.user) { setTimeout(() => { location.href = `${NS.config.loginUrl}?next=${encodeURIComponent(location.pathname)}`; }, 50); $('grid').innerHTML = `<div class="hintline">You are not signed in. <a href="${esc(NS.config.loginUrl)}?next=${encodeURIComponent(location.pathname)}">Sign in</a></div>`; return; }
+    $('who').textContent = S.user.email + (S.user.master ? ' (master)' : '');
+    const mb = $('modeBadge'); mb.hidden = false;
+    mb.textContent = NS.server ? `${NS.server.debug ? 'Debug · ' : ''}${NS.server.dataSource} data · ${NS.server.authMode} auth` : 'Browser mock data';
     S.structure = await NS.api.getStructure();
     S.zoneId = S.user.zones[0]; S.week = curWeek();
     $('zoneSel').innerHTML = S.user.zones.map(id => `<option value="${id}">${esc(S.structure.zones.find(z => z.id === id)?.name || id)}</option>`).join('');
     $('zoneSel').style.display = S.user.zones.length > 1 ? '' : 'none';
-    $('areas').innerHTML = zone().areas.map(a => `<option value="${esc(a.name)}">`).join('');
     bind(); await loadWeek();
   }
 
@@ -56,7 +57,7 @@
   const count = (e, l) => (S.results[e.id] || []).filter(i => i.level === l).length;
 
   /* ---------- render ---------- */
-  function renderAll() { validateAll(); renderToolbar(); renderTabs(); renderProps(); renderGrid(); renderPanel(); applyMarks(); updateFormula(); }
+  function renderAll() { $('areas').innerHTML = zone().areas.map(a => `<option value="${esc(a.name)}">`).join(''); validateAll(); renderToolbar(); renderTabs(); renderProps(); renderGrid(); renderPanel(); applyMarks(); updateFormula(); }
   function refresh() { validateAll(); renderToolbar(); renderTabs(); renderPanel(); applyMarks(); updateFormula(); }
 
   function renderToolbar() {
@@ -300,7 +301,7 @@
     const go = async w => { S.week = w; S.sel = null; await loadWeek(); };
     $('weekSel').onchange = ev => go(ev.target.value); $('prevWk').onclick = () => go(U.addDays(S.week, -7)); $('nextWk').onclick = () => go(U.addDays(S.week, 7));
     $('zoneSel').onchange = ev => { S.zoneId = ev.target.value; S.sel = null; loadWeek(); };
-    $('logout').onclick = ev => { ev.preventDefault(); location.href = NS.config.mode === 'http' ? NS.config.logoutUrl : '../'; };
+    $('logout').onclick = async ev => { ev.preventDefault(); await NS.api.logout(); location.href = NS.config.loginUrl; };
     $('resetDemo').onclick = async () => { await NS.api.resetDemo(); S.sel = null; await loadWeek(); };
     $('submitBtn').onclick = async () => {
       const pend = S.entries.filter(e => !locked(e));

@@ -1,0 +1,83 @@
+{
+  "zones": [
+    {
+      "id": "demo-zone-a",
+      "name": "Demo Zone A",
+      "areas": [
+        {
+          "name": "Demo Area A1",
+          "wards": [
+            "Demo Ward 1"
+          ]
+        },
+        {
+          "name": "Demo Area A2",
+          "wards": [
+            "Demo Ward 2",
+            "Demo Ward 3"
+          ]
+        },
+        {
+          "name": "Demo Area A3",
+          "wards": [
+            "Demo Ward 4"
+          ]
+        },
+        {
+          "name": "Demo Area A4",
+          "wards": [
+            "Demo Ward 5"
+          ]
+        },
+        {
+          "name": "Demo Area A5",
+          "wards": [
+            "Demo Ward 6",
+            "Demo Ward 7"
+          ]
+        },
+        {
+          "name": "Demo Area A6",
+          "wards": [
+            "Demo Ward 8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "demo-zone-b",
+      "name": "Demo Zone B",
+      "areas": [
+        {
+          "name": "Demo Area B1",
+          "wards": [
+            "Demo Ward 9"
+          ]
+        }
+      ]
+    }
+  ],
+  "stakes": [
+    {
+      "id": "demo-stake-1",
+      "name": "Demo Stake 1",
+      "wards": [
+        "Demo Ward 1",
+        "Demo Ward 2",
+        "Demo Ward 3",
+        "Demo Ward 4"
+      ]
+    },
+    {
+      "id": "demo-stake-2",
+      "name": "Demo Stake 2",
+      "wards": [
+        "Demo Ward 5",
+        "Demo Ward 6",
+        "Demo Ward 7",
+        "Demo Ward 8",
+        "Demo Ward 9"
+      ]
+    }
+  ]
+}

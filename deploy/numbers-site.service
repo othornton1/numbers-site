@@ -1,0 +1,27 @@
+# /etc/systemd/system/numbers-site.service  (adjust paths/user). The app reads /opt/numbers-site/.env itself.
+[Unit]
+Description=numbers-site (zone leader portal)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=numbers
+Group=numbers
+WorkingDirectory=/opt/numbers-site
+ExecStart=/opt/numbers-site/.venv/bin/python -m numbers_site
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+# Hardening. If an LXC container rejects one of these, comment it out.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/numbers-site/data
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

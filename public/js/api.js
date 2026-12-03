@@ -5,23 +5,27 @@ window.NS = window.NS || {};
   const U = NS.util;
 
   // ---------- HTTP adapter (backend hooks) ----------
-  async function http(method, path, body) {
+  async function http(method, path, body, opts = {}) {
     const r = await fetch(NS.config.apiBase + path, {
       method, credentials: 'include',
       headers: body ? { 'Content-Type': 'application/json' } : {},
       body: body ? JSON.stringify(body) : undefined
     });
-    if (r.status === 401) { location.href = NS.config.loginUrl + '?next=' + encodeURIComponent(location.pathname); throw new Error('Not signed in'); }
-    if (!r.ok) throw new Error((await r.text()) || r.statusText);
+    if (r.status === 401 && !opts.noRedirect) { location.href = NS.config.loginUrl + '?next=' + encodeURIComponent(location.pathname); throw new Error('Not signed in'); }
+    if (!r.ok) { const t = await r.text(); let m = t; try { const j = JSON.parse(t); m = j.error + (j.details ? ': ' + j.details.slice(0, 5).join('; ') : ''); } catch (e) {} throw new Error(m || r.statusText); }
     return r.status === 204 ? null : r.json();
   }
   const httpApi = {
-    getSession: () => http('GET', '/session').catch(() => null),
+    getSession: () => http('GET', '/session', null, { noRedirect: true }).catch(() => null),
+    listLoginUsers: () => http('GET', '/auth/users'),
+    login: email => http('POST', '/auth/login', { email }),
+    logout: () => http('POST', '/auth/logout'),
+    getConfig: () => http('GET', '/config'),
     getStructure: () => http('GET', '/structure'),
     listEntries: ({ zoneId, from, to }) => http('GET', `/zones/${zoneId}/entries?from=${from}&to=${to}`),
     createEntry: e => http('POST', `/zones/${e.zoneId}/entries`, e),
-    saveEntry: e => http('PUT', `/entries/${e.id}`, e),
-    deleteEntry: id => http('DELETE', `/entries/${id}`),
+    saveEntry: e => http('PUT', `/entries/${encodeURIComponent(e.id)}`, e),
+    deleteEntry: id => http('DELETE', `/entries/${encodeURIComponent(id)}`),
     submitWeek: ({ zoneId, weekStart, ids }) => http('POST', `/zones/${zoneId}/weeks/${weekStart}/submit`, { ids }),
     unlockWeek: ({ zoneId, weekStart, reason }) => http('POST', `/zones/${zoneId}/weeks/${weekStart}/unlock`, { reason }),
     resetDemo: async () => {}
@@ -41,7 +45,7 @@ window.NS = window.NS || {};
     const entries = [], run = {};
     for (const wk of weeks) for (const p of pairs) {
       const cur = wk === cw;
-      if (cur && p.area === 'Sac 10th Central') continue;   // comes from the raw payload below
+      if (cur && p.area === 'Demo Area A3') continue;   // comes from the raw payload below
       const date = U.addDays(wk, 3), mk = U.monthKey(date), metrics = {};
       for (const m of NS.config.metrics) {
         const [g, lo, hi] = spec[m.key], wa = lo + Math.floor(r() * (hi - lo + 1));
@@ -50,19 +54,19 @@ window.NS = window.NS || {};
         metrics[m.key] = { wa: String(wa), wg: String(g), ma: String(m.snapshot ? wa : t.a), mg: String(m.snapshot ? g : t.g) };
       }
       entries.push({ id: U.id ? U.id() : U.uid(), zoneId: zone.id, area: p.area, ward: p.ward, date, source: 'form', responseId: 'seed-' + entries.length,
-        status: cur ? 'pending' : 'submitted', submittedBy: cur ? null : NS.mock.user.email, submittedAt: cur ? null : wk + 'T20:00:00Z', notes: '', metrics });
+        status: cur ? 'pending' : 'submitted', submittedBy: cur ? null : me(), submittedAt: cur ? null : wk + 'T20:00:00Z', notes: '', metrics });
     }
     // History for the payload area (past weeks, submitted)
     for (const wk of weeks.slice(0, -1)) {
       const date = U.addDays(wk, 3), mk = U.monthKey(date), metrics = {};
       for (const m of NS.config.metrics) {
         const [g, lo, hi] = spec[m.key], wa = lo + Math.floor(r() * (hi - lo + 1));
-        const k = `Sac 10th Central|Sac 10th Ward|${m.key}|${mk}`, t = run[k] = run[k] || { a: 0, g: 0 };
+        const k = `Demo Area A3|Demo Ward 4|${m.key}|${mk}`, t = run[k] = run[k] || { a: 0, g: 0 };
         t.a += wa; t.g += g;
         metrics[m.key] = { wa: String(wa), wg: String(g), ma: String(m.snapshot ? wa : t.a), mg: String(m.snapshot ? g : t.g) };
       }
-      entries.push({ id: U.uid(), zoneId: zone.id, area: 'Sac 10th Central', ward: 'Sac 10th Ward', date, source: 'form', responseId: 'seed-h' + wk,
-        status: 'submitted', submittedBy: NS.mock.user.email, submittedAt: wk + 'T20:00:00Z', notes: '', metrics });
+      entries.push({ id: U.uid(), zoneId: zone.id, area: 'Demo Area A3', ward: 'Demo Ward 4', date, source: 'form', responseId: 'seed-h' + wk,
+        status: 'submitted', submittedBy: me(), submittedAt: wk + 'T20:00:00Z', notes: '', metrics });
     }
     // Deliberate problems in this week's data so the validation UI has something to show
     const now = entries.filter(e => e.status === 'pending');
@@ -89,9 +93,19 @@ window.NS = window.NS || {};
   const clone = o => JSON.parse(JSON.stringify(o));
   const delay = v => new Promise(r => setTimeout(() => r(clone(v)), 60));
 
+  // template logins in the browser mock: a master + one zone leader per zone
+  const me = () => { try { return localStorage.getItem('ns_mock_user') || ''; } catch (e) { return ''; } };
+  const mockUsers = () => [{ email: 'master@example.invalid', name: 'Master (all zones)', master: true, zones: NS.mock.structure.zones.map(z => z.name) },
+    ...NS.mock.structure.zones.map(z => ({ email: `${z.id}@example.invalid`, name: `${z.name} zone leader`, master: false, zones: [z.name] }))];
+  const mockSession = () => { const u = mockUsers().find(x => x.email === me()); if (!u) return null;
+    return { email: u.email, name: u.name, master: u.master, zones: NS.mock.structure.zones.filter(z => u.zones.includes(z.name)).map(z => z.id) }; };
+
   const mockApi = {
-    getSession: () => delay(NS.mock.user),
-    getStructure: () => delay(NS.mock.structure),
+    getSession: () => delay(mockSession()),
+    listLoginUsers: () => delay(mockUsers()),
+    login: async email => { try { localStorage.setItem('ns_mock_user', email); } catch (e) {} return { ok: true, email }; },
+    logout: async () => { try { localStorage.removeItem('ns_mock_user'); } catch (e) {} return { ok: true }; },
+    getStructure: () => { const u = mockSession(); const st = NS.mock.structure; return delay({ zones: st.zones.filter(z => u && u.zones.includes(z.id)), stakes: st.stakes }); },
     listEntries: ({ zoneId, from, to }) => delay(load().entries.filter(e => e.zoneId === zoneId && e.date >= from && e.date <= to)),
     createEntry: e => { const d = load(); d.entries.push(e); save(d); return delay(e); },
     saveEntry: e => {
@@ -104,7 +118,7 @@ window.NS = window.NS || {};
     submitWeek: ({ zoneId, weekStart, ids }) => {
       const d = load(), end = U.addDays(weekStart, 6);
       d.entries.forEach(e => { if (ids.includes(e.id) && e.zoneId === zoneId && e.date >= weekStart && e.date <= end) {
-        e.status = 'submitted'; e.submittedBy = NS.mock.user.email; e.submittedAt = new Date().toISOString(); } });
+        e.status = 'submitted'; e.submittedBy = me(); e.submittedAt = new Date().toISOString(); } });
       save(d); return delay({ ok: true });
     },
     unlockWeek: ({ zoneId, weekStart }) => {
@@ -115,5 +129,24 @@ window.NS = window.NS || {};
     resetDemo: async () => { localStorage.removeItem(KEY()); }
   };
 
-  NS.api = NS.config.mode === 'http' ? httpApi : mockApi;
+  // Pick the backend automatically: if /api/config answers we use the server, otherwise the browser-only mock
+  // (force the mock with ?mock=1). Every call waits for this decision.
+  let active = mockApi;
+  NS.ready = (async () => {
+    if (new URLSearchParams(location.search).get('mock') !== '1') {
+      try {
+        const r = await fetch(NS.config.apiBase + '/config', { credentials: 'include' });
+        if (r.ok) {
+          NS.server = await r.json(); NS.config.mode = 'http'; active = httpApi;
+          if (NS.server.metrics) NS.config.metrics = NS.server.metrics;            // the server's metric definitions win
+          if (NS.server.formQuestions) NS.config.formQuestions = NS.server.formQuestions;
+        }
+      } catch (e) { /* no backend: stay in mock mode */ }
+    }
+    if (NS.config.mode !== 'http') NS.config.mode = 'mock';
+    if (NS.server?.timeZone) NS.config.timeZone = NS.server.timeZone;
+    if (NS.server?.weekStartsOn != null) NS.config.weekStartsOn = NS.server.weekStartsOn;
+    document.querySelectorAll('[data-site]').forEach(el => { const v = NS.server?.[el.dataset.site]; if (v) el.textContent = v; });
+  })();
+  NS.api = new Proxy({}, { get: (_, k) => async (...a) => { await NS.ready; return active[k](...a); } });
 })();

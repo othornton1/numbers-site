@@ -4,8 +4,8 @@
 <nav class="nav"><a class="brand" href="./"><span class="ic" data-icon="sheet"></span>Numbers</a>
   <a class="lnk on" href="./">Home</a><a class="lnk" href="portal/">Zone Leader Portal</a><span class="grow"></span>
   <span class="u"><span class="ic" data-icon="user"></span><span id="who">not signed in</span></span></nav>
-<header class="hero"><div class="in"><h1>Mission numbers</h1>
-  <p>Weekly statistics for the California Sacramento Mission: entry, validation and history, in one place.</p>
+<header class="hero"><div class="in"><h1 data-site="siteName">Mission numbers</h1>
+  <p data-site="siteSubtitle">Weekly statistics: entry, validation and history, in one place.</p>
   <a class="btn btn-primary" href="portal/">Open the Zone Leader Portal</a></div></header>
 <main class="cards">
   <div class="card"><div class="hd"><span class="ic" data-icon="grid"></span>Zone Leader Portal</div>
@@ -18,7 +18,7 @@
   <div class="card soon"><div class="hd"><span class="ic" data-icon="gear"></span>Admin</div>
     <div class="bd">Manage zones, areas, wards and zone leader access.</div><div class="ft"><span class="badge">Planned</span></div></div>
 </main>
-<div class="foot">Numbers &middot; California Sacramento Mission</div>
+<div class="foot">Numbers</div>
 <script src="js/config.js"></script><script src="js/util.js"></script><script src="js/transform.js"></script><script src="js/mock-data.js"></script><script src="js/api.js"></script><script src="js/icons.js"></script>
-<script>NS.icons.hydrate();NS.api.getSession().then(s=>{document.getElementById('who').textContent=s?s.email:'not signed in'})</script>
+<script>NS.icons.hydrate();NS.api.getSession().then(s=>{const w=document.getElementById('who');if(s)w.textContent=s.email+(s.master?' (master)':'');else w.innerHTML='<a href="login/" style="color:#4dd0e1">Sign in</a>'})</script>
 </body></html>
