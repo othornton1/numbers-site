@@ -15,21 +15,24 @@
 - [x] Python backend (FastAPI/uvicorn, multi-worker safe): read-only Postgres source, form-id filtering, title-based payload parsing, fake data source
 - [x] Edits/submissions/audit in SQLite (WAL, atomic updates); signed session cookies, CSRF origin check, security headers
 - [x] Server-side validation on submit = Python port of the browser rules, locked together by golden fixtures generated from the JS
-- [x] Template logins: master (all zones) + one per zone; optional private users file
+- [x] Template logins (development): master (all zones) + one per zone; optional private users file
+- [x] Cloudflare Access sign-in: token verified (signature/audience/issuer/expiry), zone leaders and admins looked up in the organisation database, cached briefly; Access-denied page; walkthrough in docs/CLOUDFLARE.md
+- [x] Stakes and wards from the ecclesiastical units table; zone/stake toggle, stake-to-zone map and editable form mapping (TOML); /api/debug/form shows what the form really contains
 - [x] Debug endpoints, debug badge in the portal, pytest suite (API, config, store, parity, Postgres), systemd + nginx examples
 
 ## Next: data
 - [ ] Decide where final numbers live (own Postgres tables with migrations, written by a separate role) and move submitted data there; the SQLite store is staging only
 - [ ] Idempotent importer for new form rows, and handling of re-submitted forms for the same area/week
 - [ ] Backfill history so monthly calculations work for months before the site existed
-- [ ] Structure: load real file, check every area-ward pair against the stake/ward list, version it over time (renames, splits, moves)
+- [ ] Structure: derive areas and their wards from the directory too (today areas come from the submissions or a private file); handle ward names that repeat across stakes; version it over time (renames, splits, moves)
 - [ ] Show original form values next to edited ones; per-entry change history
 
 ## Next: auth
-- [ ] Quickest real sign-in: put an OIDC/SSO proxy in front (e.g. oauth2-proxy) and add a trusted-header auth mode (email header + trusted proxy IPs + users file); or native OIDC in the app
+- [ ] Check with a real Cloudflare Access application (everything so far is tested with locally signed tokens)
+- [ ] Decide whether released/inactive missionaries stay in the missionaries table; if so add an "active" filter so they cannot sign in
 - [ ] SSO sign-in (OIDC) replacing the template logins; confirm how to register the app with the provider
 - [ ] Map verified emails to zones from a private file; deny by default; session cookies (httpOnly, secure, sameSite) + CSRF protection
-- [ ] Remove debug auth/endpoints from production builds; require a reason when unlocking; limit who may unlock
+- [ ] Require a reason when unlocking; limit who may unlock; show who changed what in the portal
 
 ## Next: portal
 - [ ] Missing-report check (areas/wards with no entry this week); week-over-week anomaly checks

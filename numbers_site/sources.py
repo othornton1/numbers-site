@@ -10,6 +10,7 @@ from typing import Protocol
 from .config import SHARED, Settings
 from .errors import ServiceError
 from .forms import METRICS
+from .mapping import DEFAULT_STAKE_TITLE
 from .util import add_days, local_date, today_local, week_start
 
 log = logging.getLogger("numbers_site.db")
@@ -71,6 +72,10 @@ class PgSource:
             log.error("database error: %s", e.__class__.__name__)
             raise ServiceError(503, "The submissions database is unavailable right now.") from e
 
+    async def fetch(self, query, params=None):
+        """Run a read-only query on the shared pool (used by the organisation directory)."""
+        return await self._run(query, params)
+
     def _q(self, extra=None):
         parts = list(self.where) + ([extra] if extra is not None else [])
         return self.sql.SQL(" AND ").join(parts)
@@ -120,6 +125,8 @@ class FakeSource:
         self.tz = s.time_zone
         self.rows: list[dict] = []
         demo = json.loads((SHARED / "demo_structure.json").read_text())
+        ward_stake = {w: k["name"] for k in demo["stakes"] for w in k["wards"]}
+        area_stake = {a["name"]: ward_stake.get(a["wards"][0], "") for z in demo["zones"] for a in z["areas"]}
         seed = [7]
 
         def rnd():
@@ -133,7 +140,7 @@ class FakeSource:
             a, q = {}, [0]
             def add(title, value): q[0] += 1; a[f"fq{q[0]}"] = {"title": title, "value": str(value)}
             add("Service Hours", ri(0, 6)); add("Pre-planned Lessons", ri(0, 20)); add("Do you have friend baptismal updates this week?", "No")
-            add("Pick your current Zone", zone); a[f"fa{area_q}"] = {"title": "Pick your current Teaching Area", "value": area}
+            add("Pick your current Zone", zone); add(DEFAULT_STAKE_TITLE, area_stake.get(area, "Demo Stake 1")); a[f"fa{area_q}"] = {"title": "Pick your current Teaching Area", "value": area}
             for m in METRICS: add(m["formTitle"] + " ", vals[m["key"]])
             n[0] += 1
             when = datetime.fromisoformat(f"{date}T18:00:00+00:00")

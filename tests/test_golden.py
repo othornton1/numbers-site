@@ -17,8 +17,11 @@ def test_util(golden):
 
 def test_transform(golden):
     for c in golden["transform"]:
-        assert forms.parse(c["payload"]) == c["parse"], c["payload"].get("response_id")
-        assert forms.payload_to_entry(c["payload"], golden["structure"], c["submittedAt"], golden["timeZone"]) == c["entry"], c["payload"].get("response_id")
+        got = forms.parse(c["payload"])                      # Python also reads stake/ward; the browser reference only zone/area/metrics
+        assert {k: got[k] for k in c["parse"]} == c["parse"], c["payload"].get("response_id")
+        entry = forms.payload_to_entry(c["payload"], golden["structure"], c["submittedAt"], golden["timeZone"])
+        assert {k: entry[k] for k in c["entry"]} == c["entry"], c["payload"].get("response_id")
+        assert set(entry) - set(c["entry"]) == {"stake"}
 
 
 def test_metrics_file_matches_golden(golden):

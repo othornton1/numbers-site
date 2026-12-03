@@ -4,14 +4,15 @@ The app is a FastAPI ASGI service run by uvicorn (`python -m numbers_site`), wit
 (or any reverse proxy) in front for TLS. State lives in one SQLite file, so there is no extra service to run besides
 the existing PostgreSQL.
 
-> **Not production-ready until SSO exists.** Sign-in is still the debug template logins. Until then keep `HOST=127.0.0.1`
-> and reach it through an SSH tunnel; the app refuses real data on any other host unless you override it.
+> **Use `AUTH_MODE=cloudflare` for anything real** (`docs/CLOUDFLARE.md`). `AUTH_MODE=debug` (template logins) is for development only: keep `HOST=127.0.0.1`
+> and use an SSH tunnel; the app refuses real data on any other host unless you override it.
 
 ## Install
 ```
 adduser --system --group --home /opt/numbers-site numbers
 git clone <repo> /opt/numbers-site && cd /opt/numbers-site
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv &&  # needs Python 3.11 or newer
+ .venv/bin/pip install -r requirements.txt
 cp .env.example .env && chmod 600 .env          # fill in; see comments in the file
 mkdir -p data/private && chown -R numbers:numbers data
 cp deploy/numbers-site.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now numbers-site
@@ -25,6 +26,9 @@ CREATE ROLE numbers_ro LOGIN PASSWORD '<strong password>';
 GRANT CONNECT ON DATABASE <database> TO numbers_ro;
 GRANT USAGE ON SCHEMA <schema> TO numbers_ro;
 GRANT SELECT ON <schema>.<table> TO numbers_ro;
+-- cloudflare mode and stakes/wards also read these (same or another schema):
+GRANT USAGE ON SCHEMA <org_schema> TO numbers_ro;
+GRANT SELECT ON <org_schema>.<missionaries_table>, <org_schema>.<units_table>, <org_schema>.<ecclesiastical_table> TO numbers_ro;
 ```
 The app additionally opens every session read-only with a statement timeout.
 

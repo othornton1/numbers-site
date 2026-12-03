@@ -101,6 +101,8 @@ def test_edit_lock_submit_unlock_flow():
         assert c.delete(f"/api/entries/{e0['id']}").status_code == 409
         assert c.post(f"/api/zones/demo-zone-a/weeks/{WEEK}/unlock", json={"reason": "test"}).status_code == 200
         assert all(e["status"] == "pending" for e in entries(c))
+        assert c.get("/api/debug/audit").status_code == 403          # raw/audit data is admin-only
+        login(c, "master@example.invalid")
         log = c.get("/api/debug/audit").json()
         assert [a["action"] for a in log if a["action"] in ("submit", "unlock")] == ["submit", "unlock"]
 

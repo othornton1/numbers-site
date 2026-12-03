@@ -10,6 +10,11 @@ _ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _INT = re.compile(r"^\d+$")
 
 
+def norm(s) -> str:
+    """Case/space-insensitive key used to match names and question titles."""
+    return " ".join(str(s if s is not None else "").split()).lower()
+
+
 def parse_date(s: str) -> date:
     y, m, d = (int(x) for x in s.split("-"))
     return date(y, m, d)

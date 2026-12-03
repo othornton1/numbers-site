@@ -5,12 +5,12 @@ submit them through the **Zone Leader Portal**.
 
 Python (FastAPI + uvicorn) backend, plain HTML/JS frontend with no build step. Built so it can be mounted into a NiceGUI site later (see `docs/DEPLOY.md`).
 
-**Status: debug build.** Sign-in is a set of template logins (no SSO yet), so do not expose it to a network: the server refuses to
-serve real data on a non-loopback `HOST` while debug auth is on.
+**Sign-in:** `AUTH_MODE=cloudflare` (Cloudflare Access + the organisation database, see `docs/CLOUDFLARE.md`) or `AUTH_MODE=debug` (template
+logins for development; the server refuses to serve real data with them on a non-loopback `HOST`).
 
 ## Quick start (fake data, no database)
 ```
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv   # Python 3.11+ && .venv/bin/pip install -r requirements.txt
 cp .env.example .env               # defaults to DATA_SOURCE=fake
 .venv/bin/python -m numbers_site   # http://127.0.0.1:3000
 ```
@@ -24,7 +24,8 @@ All sensitive configuration is in `.env` (git-ignored); every option is document
    log go to a local SQLite file (`STORE_PATH`, under the git-ignored `data/private/`).
 3. Zones/areas/wards come from a private JSON file (`STRUCTURE_FILE`, shape in `data/structure.example.json`). Until you have it,
    `STRUCTURE_SOURCE=derived` builds zones/areas from the submissions with a placeholder ward.
-4. With `DEBUG_ENDPOINTS=1`: `/api/debug/status`, `/raw`, `/unmatched` (names in the data the structure does not know), `/audit`.
+4. Stakes and wards come from the ecclesiastical units table (`ORG_ECC_TABLE`). Where each piece of the form is read from, the zone/stake toggle and the stake-to-zone map are in a TOML file: `docs/FORM_MAPPING.md`.
+5. With `DEBUG_ENDPOINTS=1` (admins only in cloudflare mode): `/api/debug/status`, `/form` (what questions the form really has), `/mapping`, `/raw`, `/unmatched`, `/audit`.
 
 Answers in the payload are matched by **question title**, not id, because the area question id differs between zones.
 
@@ -43,6 +44,6 @@ shared/            metrics.json + demo_structure.json (generated from the JS by 
 tests/             pytest; tests/golden/ = fixtures generated from the browser JS that the Python must reproduce
 tools/             gen_golden.cjs (dev only, needs Node)
 deploy/            systemd unit, nginx example
-docs/              API.md, DEPLOY.md
+docs/              API.md, DEPLOY.md, CLOUDFLARE.md (sign-in walkthrough), FORM_MAPPING.md
 data/*.example.json   file shapes only; real files go in data/private/ or outside the repo
 ```
