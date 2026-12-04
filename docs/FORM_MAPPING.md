@@ -1,35 +1,37 @@
 # Telling the app where things are in the form
 
-Everything about *where information comes from in the Google Form* lives in one commented file:
-copy `data/form_mapping.example.toml` to `data/private/form_mapping.toml`, set `FORM_MAPPING_FILE=data/private/form_mapping.toml` in `.env`,
-edit, restart. Anything you leave out keeps its default.
+Everything about *which Google Form question holds what* lives in one commented file: copy `data/form_mapping.example.toml` to
+`data/private/form_mapping.toml`, set `FORM_MAPPING_FILE=data/private/form_mapping.toml` in `.env`, edit, restart. Anything you leave
+out keeps its default. The file does **not** list zones, stakes or wards any more: they come from the organisation database.
 
 ## What you can change
 | Section | Meaning |
 |---|---|
-| `report_by = "zone"` or `"stake"` | **The toggle.** `zone`: the form asks for the zone. `stake`: the form asks for the stake, and the zone is worked out from `[zone_stakes]`. (`REPORT_BY` in `.env` overrides it.) |
-| `[questions]` `zone`, `stake`, `area`, `ward` | The form question that holds each. `ward` is optional (otherwise the zone leader picks it). |
+| `[questions]` `ward` | The question whose answer is the ward or branch (its name; an id works too). |
+| `[questions]` `area` | The area. Required when several areas cover the ward (the form should ask for it then); otherwise the ward is enough. |
+| `[questions]` `zone` | Optional. Only used as a tie-break when the ward and area do not decide the zone. |
 | `[metrics]` | The question behind each number (NPBT, PM@S, ...). Answers look like `actual/goal`, e.g. `3/6`. |
-| `[zone_stakes]` | `"Zone name" = ["Stake name or unit number", ...]` |
 
-A question is written `{ title = "..." }` (capitals/extra spaces ignored), or `{ id = "123456" }`, or several: `{ titles = ["A", "B"], ids = ["123"] }`.
-Titles are safer than ids because the same question can have a different id in each zone's section of the form. If several answers match,
-the last non-empty one is used.
+A question is written `"Title"`, `{ title = "..." }` (capitals/extra spaces ignored), `{ id = "123456" }`, or several: `{ titles = ["A", "B"], ids = ["123"] }`.
+If several answers match (for example one area question per section of the form), the last non-empty one is used.
 
-## Stakes and wards
-Stakes come from the ecclesiastical units table (`ORG_ECC_TABLE`): a unit of type `Stake` is a stake; units of type `Ward` or `Branch` whose
-`parent_unit_number` equals its `unit_number` are its wards. (Types and column names are configurable in `.env`.)
-`[zone_stakes]` links them to zones. Zone names must match the names in the mission directory.
+## How an entry finds its zone
+1. The **area** is named and known: that area, and its zone.
+2. Otherwise the **ward** is known and exactly one area covers it: that area.
+3. The ward is covered by several areas: the zone is known only if they are all in one zone; the area stays blank until the zone leader picks it.
+4. Otherwise the `zone` question, if the form still has one.
 
-* In **zone mode** it is optional, but it gives every area the wards of its zone's stakes to choose from (instead of "Unassigned"), when areas come from the submissions.
-* In **stake mode** it is required: it decides which zone's leaders see an entry. A stake listed under two zones sends its entries to the first one.
-* If the form also contains a stake answer, the portal shows it on the entry and narrows the ward dropdown to that stake.
+Names are compared ignoring capitals and extra spaces. Ward and area names must be unique in the database; `/api/debug/mapping` lists any that are not.
+Areas with no assigned units (`has_units = false`) are not part of this system and never appear.
+
+## Old settings
+`report_by`, `[zone_stakes]` and `[questions].stake` from earlier versions are ignored (with a note in `/api/debug/mapping`): delete them.
 
 ## Finding the right titles (admin only, `DEBUG_ENDPOINTS=1`)
 | Open | It shows |
 |---|---|
-| `/api/debug/form` | every question title and id found in recent submissions, how often, sample answers, which mapping entry uses it, mapping entries that match nothing (`configuredButNotFoundInForm`), and the zone/stake/area values people actually chose |
-| `/api/debug/mapping` | the mapping as the app understood it, the zones and stakes it built, and problems (a stake that is not in the units table, a stake listed under two zones, ...) |
-| `/api/debug/unmatched` | answers in the submissions that could not be placed: unknown zones/stakes/areas |
+| `/api/debug/form` | every question title and id found in recent submissions, how often, sample answers, which mapping entry uses it, mapping entries that match nothing (`configuredButNotFoundInForm`), and the ward/area values people actually chose |
+| `/api/debug/mapping` | the mapping as understood, warnings about old settings, the zones and stakes read from the database, and data problems (duplicate names, zones without areas) |
+| `/api/debug/unmatched` | submissions that could not be placed: `unknownWards`, `unknownAreas`, `wardNotInArea`, `ambiguousWardNoArea` (several areas, none named), `noZone` |
 
 Typical loop: set `DEBUG_ENDPOINTS=1`, open `/api/debug/form`, copy the exact titles into the file, restart, check `/api/debug/unmatched` is empty.

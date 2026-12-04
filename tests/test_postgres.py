@@ -69,39 +69,58 @@ def test_postgres_source():
             c.execute("DROP SCHEMA IF EXISTS numbers_test CASCADE")
 
 
+GRAPH_NODES = [(1, "Mission", "MISSION", None), (500000005, "Zone Five", "ZONE", None), (500000006, "Zone Six", "ZONE", None), (20, "District", "DISTRICT", None),
+               (30, "Area One", "AREA", True), (31, "Area Two", "AREA", True), (32, "Area Empty", "AREA", False), (33, "Area Four", "AREA", True),
+               (100, "Stake X", "UNIT", None), (101, "Ward One", "UNIT", None), (102, "Ward Two", "UNIT", None), (103, "Ward Three", "UNIT", None)]
+GRAPH_EDGES = [(1, 500000005, 0), (1, 500000006, 1), (500000005, 20, 0), (20, 30, 0), (500000005, 31, 1), (500000005, 32, 2), (500000006, 33, 0),
+               (100, 101, 0), (100, 102, 1), (100, 103, 2), (30, 101, 0), (30, 102, 1), (31, 102, 0), (33, 102, 0), (33, 103, 1)]
+
+
 @pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
-def test_org_directory_sql():
-    """zone leader / admin lookup against real tables (jsonb and text leadership columns, mixed-case emails, duplicate rows)."""
+def test_graph_and_org_directory_sql():
+    """The structure from org_node/org_edge (int8 ids) and the zone leader / admin lookup against real tables
+    (jsonb and text leadership columns, mixed-case emails, duplicate rows, leadership stored as text inside JSON)."""
     import psycopg
     from numbers_site.errors import ServiceError
     lead = lambda *ids, role=2: json.dumps([{"scope": "zone", "role_id": role, "scope_id": i, "role_name": "X"} for i in ids])
     with psycopg.connect(URL, autocommit=True) as c:
         c.execute("DROP SCHEMA IF EXISTS org_test CASCADE"); c.execute("CREATE SCHEMA org_test")
-        c.execute("CREATE TABLE org_test.units (id int primary key, name text)")
-        c.execute("INSERT INTO org_test.units VALUES (5, 'demo zone a '), (6, 'Demo Zone B'), (7, 'Zone Nobody Reports')")
+        c.execute("CREATE TABLE org_test.org_node (id int8 primary key, name text, type text, has_units boolean)")
+        c.execute("CREATE TABLE org_test.org_edge (parent_id int8, child_id int8, position int)")
+        for r in GRAPH_NODES: c.execute("INSERT INTO org_test.org_node VALUES (%s,%s,%s,%s)", r)
+        for r in GRAPH_EDGES: c.execute("INSERT INTO org_test.org_edge VALUES (%s,%s,%s)", r)
         for table, typ in (("people_jsonb", "jsonb"), ("people_text", "text")):
-            c.execute(f"CREATE TABLE org_test.{table} (email_address text, leadership {typ}, area_id int)")
-            rows = [("Mixed.Case@Example.Invalid", lead(5), 3), ("two.rows@example.invalid", lead(5), 4), ("two.rows@example.invalid", lead(6), 4),
-                    ("admin@example.invalid", None, 900), ("assistant@example.invalid", lead(5, role=3), 3), ("nulls@example.invalid", None, None),
+            c.execute(f"CREATE TABLE org_test.{table} (email_address text, leadership {typ}, area_id int8)")
+            rows = [("Mixed.Case@Example.Invalid", lead(500000005), 3), ("two.rows@example.invalid", lead(500000005), 4), ("two.rows@example.invalid", lead(500000006), 4),
+                    ("admin@example.invalid", None, 900), ("assistant@example.invalid", lead(500000005, role=3), 3), ("nulls@example.invalid", None, None),
                     ("seven@example.invalid", lead(7), 3)]
             for r in rows:
                 c.execute(f"INSERT INTO org_test.{table} VALUES (%s, %s, %s)", r)
         c.execute("INSERT INTO org_test.people_text VALUES ('junk@example.invalid', 'not json at all', 3)")
+        c.execute("INSERT INTO org_test.people_text VALUES ('twice@example.invalid', %s, 3)", (json.dumps(lead(500000006)),))
     try:
         for table in ("people_jsonb", "people_text"):
-            s = settings(data_source="postgres", database_url=URL, db_schema="numbers_test", db_table="x", weekly_form_id="F", structure_source="fake", debug=True,
+            s = settings(data_source="postgres", database_url=URL, db_schema="numbers_test", db_table="x", weekly_form_id="F", debug=True,
                          auth_mode="cloudflare", cf_access_team_domain="acme.cloudflareaccess.com", cf_access_aud="a", admin_area_ids="900",
-                         org_schema="org_test", org_missionaries_table=table, org_units_table="units")
+                         org_schema="org_test", org_missionaries_table=table, org_graph_schema="org_test")
             app = create_app(s)
 
             async def run():
                 await app.state.service.ensure_ready()
                 az = app.state.auth.authorizer
                 try:
-                    u = await az.resolve("mixed.case@example.invalid"); assert u["zoneIds"] == ["demo-zone-a"] and not u["master"]       # case-insensitive, name matched loosely
-                    u = await az.resolve("TWO.ROWS@example.invalid"); assert u["zoneIds"] == ["demo-zone-a", "demo-zone-b"]               # duplicate rows are merged
-                    u = await az.resolve("admin@example.invalid"); assert u["master"] and u["zoneIds"] == ["demo-zone-a", "demo-zone-b"]
-                    u = await az.resolve("seven@example.invalid"); assert u["zoneIds"] == [] and u["unmatchedZones"] == ["Zone Nobody Reports"]
+                    st = await app.state.structure.get()
+                    assert app.state.structure.mode == "org"
+                    assert [(z["id"], z["name"], [(a["name"], a["wards"]) for a in z["areas"]]) for z in st["zones"]] == [
+                        ("500000005", "Zone Five", [("Area One", ["Ward One", "Ward Two"]), ("Area Two", ["Ward Two"])]),
+                        ("500000006", "Zone Six", [("Area Four", ["Ward Two", "Ward Three"])])]
+                    assert [(k["name"], k["wards"]) for k in st["stakes"]] == [("Stake X", ["Ward One", "Ward Two", "Ward Three"])] and st["issues"] == []
+                    u = await az.resolve("mixed.case@example.invalid"); assert u["zoneIds"] == ["500000005"] and u["zoneNames"] == ["Zone Five"] and not u["master"]
+                    u = await az.resolve("TWO.ROWS@example.invalid"); assert u["zoneIds"] == ["500000005", "500000006"]                  # duplicate rows are merged
+                    u = await az.resolve("admin@example.invalid"); assert u["master"] and u["zoneIds"] == ["500000005", "500000006"]
+                    u = await az.resolve("seven@example.invalid"); assert u["zoneIds"] == [] and u["unmatchedZones"] == ["zone #7"]
+                    if table == "people_text":
+                        u = await az.resolve("twice@example.invalid"); assert u["zoneIds"] == ["500000006"]
                     for who in ("assistant@example.invalid", "nulls@example.invalid", "junk@example.invalid", "nobody@example.invalid"):
                         with pytest.raises(ServiceError) as e: await az.resolve(who)
                         assert e.value.status == 403
@@ -111,45 +130,3 @@ def test_org_directory_sql():
     finally:
         with psycopg.connect(URL, autocommit=True) as c:
             c.execute("DROP SCHEMA IF EXISTS org_test CASCADE")
-
-
-@pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
-def test_stakes_and_wards_from_the_units_table():
-    import psycopg
-    from numbers_site.org import PgUnits
-    with psycopg.connect(URL, autocommit=True) as c:
-        c.execute("DROP SCHEMA IF EXISTS org_test CASCADE"); c.execute("CREATE SCHEMA org_test")
-        c.execute("CREATE TABLE org_test.ecc (unit_number bigint primary key, parent_unit_number bigint, name text, unit_type text)")
-        rows = [(100, None, "Beta Stake", "Stake"), (200, None, "Alpha Stake", "stake"), (101, 100, "Zeta Ward", "Ward"), (102, 100, "Beta Branch", "Branch"),
-                (103, 100, "Alpha Ward", " Ward "), (201, 200, "Gamma Ward", "Ward"), (300, None, "A District", "District"), (301, 300, "District Branch", "Branch"),
-                (999, 12345, "Orphan Ward", "Ward"), (104, 100, "Alpha Ward", "Ward")]
-        for r in rows: c.execute("INSERT INTO org_test.ecc VALUES (%s,%s,%s,%s)", r)
-    try:
-        s = settings(data_source="postgres", database_url=URL, db_schema="numbers_test", db_table="x", weekly_form_id="F", structure_source="fake", debug=True,
-                     org_schema="org_test", org_ecc_table="ecc")
-        app = create_app(s)
-
-        async def run():
-            await app.state.service.ensure_ready()
-            try:
-                st = await app.state.structure.get()
-                assert [(k["name"], k["unitNumber"], k["wards"]) for k in st["stakes"]] == [
-                    ("Alpha Stake", "200", ["Gamma Ward"]), ("Beta Stake", "100", ["Alpha Ward", "Beta Branch", "Zeta Ward"])]
-                assert next(k for k in st["stakes"] if k["id"] == "100")["id"] == "100"       # id = unit number
-            finally:
-                await app.state.service.shutdown()
-        asyncio.run(run())
-        s2 = settings(data_source="postgres", database_url=URL, db_schema="numbers_test", db_table="x", weekly_form_id="F", structure_source="fake", debug=True,
-                      org_schema="org_test", org_ecc_table="ecc", stake_types="Stake,District", ward_types="Ward")
-        app2 = create_app(s2)
-
-        async def run2():
-            await app2.state.service.ensure_ready()
-            try:
-                st = await app2.state.structure.get()
-                assert {k["name"]: k["wards"] for k in st["stakes"]}["A District"] == []      # types are configurable (the branch is no longer a "ward type")
-            finally:
-                await app2.state.service.shutdown()
-        asyncio.run(run2())
-    finally:
-        with psycopg.connect(URL, autocommit=True) as c: c.execute("DROP SCHEMA IF EXISTS org_test CASCADE")

@@ -11,7 +11,7 @@ from anyio import to_thread
 from . import validation
 from .config import Settings
 from .errors import ServiceError
-from .forms import METRICS, parse, payload_to_entry, zone_for
+from .forms import METRICS, locate, parse, payload_to_entry
 from .mapping import FormMapping
 from .util import norm
 from .sources import Source
@@ -203,23 +203,28 @@ class Service:
                     hist.append({**tmp, **f, "status": "submitted"})
 
     async def unmatched(self, days: int = 60) -> dict:
-        """Names in the submissions that the structure/mapping cannot place (fix them in the mapping or structure files)."""
-        structure, zones, stakes, areas = await self.structure.get(), {}, {}, {}
-        for r in await self.source.recent(days, 2000):
+        """Submissions the structure cannot place, grouped by what to fix. Each value is how many submissions had it."""
+        structure = await self.structure.get()
+        out = {"unknownWards": {}, "unknownAreas": {}, "wardNotInArea": {}, "ambiguousWardNoArea": {}, "noZone": {}}
+        names = {"unknown_ward": "unknownWards", "unknown_area": "unknownAreas", "ward_not_in_area": "wardNotInArea", "ambiguous_ward": "ambiguousWardNoArea"}
+        rows = await self.source.recent(days, 2000)
+        for r in rows:
             p = parse(r["payload"], self.mapping)
-            zone = zone_for(structure, p, self.mapping)
-            if not zone:
-                bucket, k = (stakes, p["stake"]) if self.mapping.report_by == "stake" else (zones, p["zoneName"])
-                bucket[k or "(blank)"] = bucket.get(k or "(blank)", 0) + 1; continue
-            if not any(norm(a["name"]) == norm(p["area"]) for a in zone["areas"]):
-                k = f"{zone['name']} / {p['area'] or '(blank)'}"; areas[k] = areas.get(k, 0) + 1
-        return {"reportBy": self.mapping.report_by, "unknownZones": zones, "unknownStakes": stakes, "unknownAreas": areas, "structureIssues": structure.get("issues", [])}
+            loc = locate(structure, p)
+            for code in loc["problems"]:
+                if code == "no_zone":
+                    key = f'ward "{p["ward"] or "(blank)"}", area "{p["area"] or "(blank)"}"'; out["noZone"][key] = out["noZone"].get(key, 0) + 1
+                else:
+                    key = {"unknown_ward": p["ward"], "unknown_area": p["area"], "ward_not_in_area": f'{p["area"]} / {p["ward"]}',
+                           "ambiguous_ward": p["ward"]}[code] or "(blank)"
+                    bucket = out[names[code]]; bucket[key] = bucket.get(key, 0) + 1
+        return {"submissionsChecked": len(rows), **out, "structureIssues": structure.get("issues", [])}
 
     async def form_report(self, days: int = 60) -> dict:
         """What the form actually contains: every question title/id seen in recent submissions, which part of the mapping
         uses it, and the values given for zone/stake/area/ward questions. Use it to write the mapping file."""
         seen: dict[str, dict] = {}
-        values: dict[str, dict[str, int]] = {r: {} for r in ("zone", "stake", "area", "ward")}
+        values: dict[str, dict[str, int]] = {r: {} for r in ("ward", "area", "zone")}
         roles = {**{f"question:{k}": q for k, q in self.mapping.questions.items()}, **{f"metric:{k}": q for k, q in self.mapping.metrics.items()}}
         rows = await self.source.recent(days, 2000)
         for r in rows:
@@ -240,6 +245,6 @@ class Service:
             out_q.append({"title": e["title"], "ids": sorted(e["ids"])[:6], "count": e["count"], "usedFor": used, "samples": e["samples"]})
         missing = [name for name, q in roles.items() if q and not any(name in o["usedFor"] for o in out_q)]
         unconfigured = [name for name, q in roles.items() if not q]
-        return {"submissionsChecked": len(rows), "reportBy": self.mapping.report_by, "questions": out_q,
+        return {"submissionsChecked": len(rows), "questions": out_q,
                 "configuredButNotFoundInForm": missing, "notConfigured": unconfigured,
                 "valuesSeen": {k: dict(sorted(v.items(), key=lambda kv: -kv[1])[:200]) for k, v in values.items() if v}}

@@ -28,6 +28,7 @@ for (const s of ['2026-11-26', '2026-01-02', '']) util.monthKey.push({ in: s, ou
 const base = J(NS.mock.samplePayload);
 const withAnswers = (mut) => { const p = J(base); mut(p.answers); return p; };
 const setVal = (title, v) => a => { for (const k of Object.keys(a)) if (a[k].title.trim() === title) a[k].value = v; };
+const delTitle = title => a => { for (const k of Object.keys(a)) if (a[k].title.trim() === title) delete a[k]; };
 const payloads = [
   base,
   withAnswers(a => { setVal('Pick your current Teaching Area', 'demo area a1')(a); }),
@@ -37,6 +38,14 @@ const payloads = [
   withAnswers(a => { setVal('Pick your current Zone', 'Unknown Zone')(a); }),
   withAnswers(a => { setVal('New People Being Taught', ' 2 / 3 ')(a); setVal('People with a Baptismal Date', '4')(a); setVal('People Who Are Baptized and Confirmed', '')(a); setVal('New Members Attending Sacrament Meeting', 'abc')(a); }),
   withAnswers(a => { for (const k of Object.keys(a)) if (a[k].title.startsWith('New People')) delete a[k]; a.zz = { title: '  pick   YOUR current zone ', value: 'Demo Zone A' }; }),
+  withAnswers(a => { delTitle('Pick your current Teaching Area')(a); setVal('Pick your current Ward or Branch', 'Demo Ward 1')(a); }),          // ward only: one area covers it
+  withAnswers(a => { delTitle('Pick your current Teaching Area')(a); setVal('Pick your current Ward or Branch', 'demo ward 3')(a); }),          // two areas, same zone: zone known, area not
+  withAnswers(a => { delTitle('Pick your current Teaching Area')(a); delTitle('Pick your current Zone')(a); setVal('Pick your current Ward or Branch', 'Demo Ward 8')(a); }),   // two zones, nothing to decide: no zone
+  withAnswers(a => { delTitle('Pick your current Teaching Area')(a); setVal('Pick your current Zone', 'Demo Zone B')(a); setVal('Pick your current Ward or Branch', 'Demo Ward 8')(a); }),   // two zones: the zone answer decides
+  withAnswers(a => { setVal('Pick your current Teaching Area', 'Demo Area B1')(a); setVal('Pick your current Ward or Branch', 'Demo Ward 8')(a); }),       // area picks the zone
+  withAnswers(a => { setVal('Pick your current Teaching Area', 'Demo Area A1')(a); setVal('Pick your current Ward or Branch', 'Demo Ward 9')(a); }),       // ward not in that area
+  withAnswers(a => { setVal('Pick your current Teaching Area', 'Demo Area A2')(a); setVal('Pick your current Ward or Branch', 'Nowhere Ward')(a); }),      // unknown ward
+  withAnswers(a => { delTitle('Pick your current Ward or Branch')(a); setVal('Pick your current Teaching Area', 'Demo Area A2')(a); }),                   // area with two wards, none named
   { form_id: 'x', response_id: 'r-empty', submitted_at: '2026-11-27T04:01:37.398Z' }
 ];
 const stamps = ['2026-11-27T04:01:37.398Z', '2026-11-27T07:59:59Z', '2026-11-27T08:00:00Z', '2026-03-08T09:59:59Z', '2026-03-08T10:00:00Z', '2026-11-01T08:59:59Z', '2026-11-01T09:00:00Z'];

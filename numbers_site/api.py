@@ -55,7 +55,7 @@ async def ready(request: Request):
 async def config(request: Request):
     s = _cfg(request)
     return {"siteName": s.site_name, "siteSubtitle": s.site_subtitle, "dataSource": request.app.state.source.name, "authMode": s.auth_mode,
-            "debug": s.debug, "structureSource": request.app.state.structure.mode, "reportBy": request.app.state.mapping.report_by, "timeZone": s.time_zone, "weekStartsOn": s.week_starts_on,
+            "debug": s.debug, "structureSource": request.app.state.structure.mode, "timeZone": s.time_zone, "weekStartsOn": s.week_starts_on,
             **s.metrics_config}
 
 
@@ -173,8 +173,8 @@ async def dbg_form(request: Request, days: int = 60):
 async def dbg_mapping(request: Request):
     st = await request.app.state.structure.get()
     return {"mapping": request.app.state.mapping.describe(), "issues": st.get("issues", []),
-            "zones": [{"id": z["id"], "name": z["name"], "areas": len(z["areas"]), "stakes": z.get("stakeIds", [])} for z in st["zones"]],
-            "stakes": [{"name": k["name"], "unitNumber": k.get("unitNumber"), "wards": len(k["wards"])} for k in st["stakes"]]}
+            "zones": [{"id": z["id"], "name": z["name"], "areas": len(z["areas"]), "wards": len({w for a in z["areas"] for w in a["wards"]})} for z in st["zones"]],
+            "stakes": [{"id": k["id"], "name": k["name"], "wards": len(k["wards"])} for k in st["stakes"]]}
 
 
 @debug.get("/audit")

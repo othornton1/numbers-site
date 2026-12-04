@@ -28,7 +28,9 @@ GRANT USAGE ON SCHEMA <schema> TO numbers_ro;
 GRANT SELECT ON <schema>.<table> TO numbers_ro;
 -- cloudflare mode and stakes/wards also read these (same or another schema):
 GRANT USAGE ON SCHEMA <org_schema> TO numbers_ro;
-GRANT SELECT ON <org_schema>.<missionaries_table>, <org_schema>.<units_table>, <org_schema>.<ecclesiastical_table> TO numbers_ro;
+GRANT SELECT ON mission_organization.missionaries TO numbers_ro;
+GRANT USAGE ON SCHEMA public TO numbers_ro;
+GRANT SELECT ON public.org_node, public.org_edge TO numbers_ro;
 ```
 The app additionally opens every session read-only with a statement timeout.
 

@@ -20,7 +20,8 @@ from .auth import CloudflareAuth, DebugAuth
 from .config import ROOT, Settings, load_settings
 from .errors import ServiceError
 from .mapping import MappingError, load_mapping
-from .org import Authorizer, FakeOrg, FakeUnits, PgOrg, PgUnits
+from .graph import PgGraph
+from .org import Authorizer, FakeOrg, PgOrg
 from .service import Service
 from .sources import make_source
 from .store import Store
@@ -46,10 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         raise ConfigError(f"Form mapping problem: {e}")
     source = make_source(s)
     store = Store(s.store_file)
-    units = PgUnits(s, source) if (s.data_source == "postgres" and s.org_ecc_table) else FakeUnits() if s.data_source == "fake" else None
-    if mapping.report_by == "stake" and units is None and not s.structure_file:
-        raise ConfigError("report_by = stake needs a stakes list: set ORG_ECC_TABLE (stakes/wards table) or a STRUCTURE_FILE with stakes.")
-    structure = StructureProvider(s, source, mapping, units)
+    structure = StructureProvider(s, PgGraph(s, source) if s.data_source == "postgres" else None)
     service = Service(s, source, store, structure, mapping)
     if s.auth_mode == "cloudflare":
         org = PgOrg(s, source) if s.data_source == "postgres" else FakeOrg()

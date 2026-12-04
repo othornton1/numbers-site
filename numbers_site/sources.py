@@ -10,7 +10,7 @@ from typing import Protocol
 from .config import SHARED, Settings
 from .errors import ServiceError
 from .forms import METRICS
-from .mapping import DEFAULT_STAKE_TITLE
+from .mapping import DEFAULT_WARD_TITLE
 from .util import add_days, local_date, today_local, week_start
 
 log = logging.getLogger("numbers_site.db")
@@ -125,8 +125,6 @@ class FakeSource:
         self.tz = s.time_zone
         self.rows: list[dict] = []
         demo = json.loads((SHARED / "demo_structure.json").read_text())
-        ward_stake = {w: k["name"] for k in demo["stakes"] for w in k["wards"]}
-        area_stake = {a["name"]: ward_stake.get(a["wards"][0], "") for z in demo["zones"] for a in z["areas"]}
         seed = [7]
 
         def rnd():
@@ -136,11 +134,13 @@ class FakeSource:
         def ri(lo, hi): return lo + int(rnd() * (hi - lo + 1))
         today = today_local(self.tz); cw = week_start(today, s.week_starts_on); n = [0]
 
-        def make(zone, area, date, vals, area_q=1):
+        def make(area, ward, date, vals, zone=None):
+            """One submission, shaped like the real form: it names the ward and (always, here) the area; the zone is worked out."""
             a, q = {}, [0]
             def add(title, value): q[0] += 1; a[f"fq{q[0]}"] = {"title": title, "value": str(value)}
             add("Service Hours", ri(0, 6)); add("Pre-planned Lessons", ri(0, 20)); add("Do you have friend baptismal updates this week?", "No")
-            add("Pick your current Zone", zone); add(DEFAULT_STAKE_TITLE, area_stake.get(area, "Demo Stake 1")); a[f"fa{area_q}"] = {"title": "Pick your current Teaching Area", "value": area}
+            if zone: add("Pick your current Zone", zone)
+            add(DEFAULT_WARD_TITLE, ward); add("Pick your current Teaching Area", area)
             for m in METRICS: add(m["formTitle"] + " ", vals[m["key"]])
             n[0] += 1
             when = datetime.fromisoformat(f"{date}T18:00:00+00:00")
@@ -153,13 +153,15 @@ class FakeSource:
             if date > today: date = today               # current week: pretend they submitted today
             for z in demo["zones"]:
                 for a in z["areas"]:
-                    make(z["name"], a["name"], date, {k: f"{ri(lo, hi)}/{g}" for k, (g, lo, hi) in spec.items()}, 1 if z["id"] == "demo-zone-a" else 2)
+                    for ward in a["wards"]:
+                        make(a["name"], ward, date, {k: f"{ri(lo, hi)}/{g}" for k, (g, lo, hi) in spec.items()})
         cur = add_days(cw, 3); cur = today if cur > today else cur
         odd = {"NPBT": "99/0", "PM@S": "1/2", "RC@S": "0/1", "MPLs": "3/8", "OD": "1/1", "B/C": "0/1"}
         ok = {"NPBT": "3/6", **{k: v for k, v in odd.items() if k != "NPBT"}}
-        make(demo["zones"][0]["name"], "Demo Area A1", cur, odd)                                    # duplicate + absurd value
-        make(demo["zones"][0]["name"], "Demo Area ZZ (not in structure)", cur, ok)
-        make("Unknown Zone", "Demo Area A1", cur, ok)
+        first = demo["zones"][0]["areas"][0]
+        make(first["name"], first["wards"][0], cur, odd)                                            # duplicate + absurd value
+        make("Demo Area ZZ (not in structure)", "Demo Ward 3", cur, ok)                             # unknown area, ward in two areas of one zone: zone known, area kept as typed
+        make("", "Demo Ward Nowhere", cur, ok)                                                      # nothing matches: no zone
 
     async def open(self): ...
     async def close(self): ...

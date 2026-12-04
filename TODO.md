@@ -17,7 +17,7 @@
 - [x] Server-side validation on submit = Python port of the browser rules, locked together by golden fixtures generated from the JS
 - [x] Template logins (development): master (all zones) + one per zone; optional private users file
 - [x] Cloudflare Access sign-in: token verified (signature/audience/issuer/expiry), zone leaders and admins looked up in the organisation database, cached briefly; Access-denied page; walkthrough in docs/CLOUDFLARE.md
-- [x] Stakes and wards from the ecclesiastical units table; zone/stake toggle, stake-to-zone map and editable form mapping (TOML); /api/debug/form shows what the form really contains
+- [x] Zones, areas, stakes and wards from the org_node/org_edge graph (no manual zone/stake mapping: the zone follows from the ward/area the form names); editable form-question mapping (TOML); /api/debug/form shows what the form really contains
 - [x] Debug endpoints, debug badge in the portal, pytest suite (API, config, store, parity, Postgres), systemd + nginx examples
 
 ## Next: data

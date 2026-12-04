@@ -46,6 +46,7 @@
   ],
   "formQuestions": {
     "zone": "Pick your current Zone",
-    "area": "Pick your current Teaching Area"
+    "area": "Pick your current Teaching Area",
+    "ward": "Pick your current Ward or Branch"
   }
 }

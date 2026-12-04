@@ -132,13 +132,12 @@ def test_csrf_check_still_applies(jwks_file):
 def test_zone_names_without_a_portal_zone_are_reported(jwks_file):
     from numbers_site.org import FakeOrg
     FakeOrg.PEOPLE["zl.new@example.invalid"] = {"leadership": [{"scope": "zone", "role_id": 2, "scope_id": 777}], "area_id": "1"}
-    FakeOrg.UNITS["777"] = "Brand New Zone"
     try:
         with cf_client(jwks_file) as c:
             s = get(c, "/api/session", token("zl.new@example.invalid")).json()
-            assert s["zones"] == [] and s["unmatchedZones"] == ["Brand New Zone"]
+            assert s["zones"] == [] and s["unmatchedZones"] == ["zone #777"]
     finally:
-        FakeOrg.PEOPLE.pop("zl.new@example.invalid"); FakeOrg.UNITS.pop("777")
+        FakeOrg.PEOPLE.pop("zl.new@example.invalid")
 
 
 def test_leadership_parsing():
@@ -147,17 +146,18 @@ def test_leadership_parsing():
          "junk", {"scope": "ZONE", "role_id": "2", "scope_id": 21}]
     assert zone_scope_ids(j, {"2"}) == ["17", "21"]
     assert zone_scope_ids(json.dumps(j), {"2", "5"}) == ["17", "9", "21"]
+    assert zone_scope_ids(json.dumps(json.dumps(j)), {"2"}) == ["17", "21"]      # JSON stored as text inside JSON text
     assert zone_scope_ids(None, {"2"}) == [] and zone_scope_ids("not json", {"2"}) == [] and zone_scope_ids({"scope": "zone", "role_id": 2, "scope_id": 3}, {"2"}) == ["3"]
 
 
 def test_config_problems_for_cloudflare_mode():
     base = dict(auth_mode="cloudflare", data_source="postgres", database_url="u", weekly_form_id="f", db_schema="s", db_table="t")
     msgs = " | ".join(settings(**base).problems())
-    assert "CF_ACCESS_TEAM_DOMAIN" in msgs and "CF_ACCESS_AUD" in msgs and "ORG_SCHEMA" in msgs
-    ok = settings(**base, cf_access_team_domain="https://acme.cloudflareaccess.com/", cf_access_aud="a", org_schema="o", org_missionaries_table="m", org_units_table="u", secret_key="")
+    assert "CF_ACCESS_TEAM_DOMAIN" in msgs and "CF_ACCESS_AUD" in msgs
+    ok = settings(**base, cf_access_team_domain="https://acme.cloudflareaccess.com/", cf_access_aud="a", secret_key="")
     assert ok.problems() == [] and ok.cf_team_host == TEAM
     assert any("DEBUG" in p for p in settings(auth_mode="cloudflare", cf_access_team_domain=TEAM, cf_access_aud="a", debug=False).problems())
-    assert any("DEV_JWKS" in p for p in settings(**base, cf_access_team_domain=TEAM, cf_access_aud="a", org_schema="o", org_missionaries_table="m", org_units_table="u",
+    assert any("DEV_JWKS" in p for p in settings(**base, cf_access_team_domain=TEAM, cf_access_aud="a",
                                                   cf_access_dev_jwks_file="/x", debug=False, secret_key="").problems())
-    assert not any(p.startswith("Refusing") for p in settings(**base, host="0.0.0.0", cf_access_team_domain=TEAM, cf_access_aud="a", org_schema="o",
-                                                               org_missionaries_table="m", org_units_table="u", debug=False, secret_key="").problems())
+    assert not any(p.startswith("Refusing") for p in settings(**base, host="0.0.0.0", cf_access_team_domain=TEAM, cf_access_aud="a",
+                                                               debug=False, secret_key="").problems())

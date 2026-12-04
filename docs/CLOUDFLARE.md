@@ -5,8 +5,8 @@ Microsoft, ...). For every request Cloudflare adds a **signed token** (`Cf-Acces
 The app checks the token's signature, audience and expiry (a plain email header is never trusted), then looks the email up in
 the organisation database:
 
-* **Zone leader**: the email is in the missionaries table and its `leadership` JSON has an entry with `"scope": "zone"` and a `role_id` in `ZL_ROLE_IDS` (default `2`). The `scope_id` is looked up in the units table to get the zone's name, which must match the zone name used by the form (or the `[zone_stakes]` map).
-* **Admin**: the missionary's `area_id` is in `ADMIN_AREA_IDS`. Sees and edits every zone and the debug pages.
+* **Zone leader**: the email is in `mission_organization.missionaries` and its `leadership` JSON (an array of objects) has an entry with `"scope": "zone"` and a `role_id` in `ZL_ROLE_IDS` (default `2`). The entry's `scope_id` is the zone's `org_node.id`.
+* **Admin**: the missionary's `area_id` (an `org_node` id) is in `ADMIN_AREA_IDS`. Sees and edits every zone and the debug pages.
 * Anyone else who gets past Cloudflare sees an "Access denied" page naming their email.
 
 Permissions are re-read every `ACCESS_CACHE_SECONDS` (60), so removing someone from the directory cuts their access within a minute.
@@ -36,14 +36,14 @@ A tunnel lets the container talk *out* to Cloudflare, so nothing is exposed and 
 AUTH_MODE=cloudflare
 CF_ACCESS_TEAM_DOMAIN=yourteam.cloudflareaccess.com
 CF_ACCESS_AUD=<the AUD tag>
-ORG_SCHEMA=<schema>   ORG_MISSIONARIES_TABLE=<table>   ORG_UNITS_TABLE=<table>
+ORG_SCHEMA=mission_organization   ORG_MISSIONARIES_TABLE=missionaries     # the defaults
 ZL_ROLE_IDS=2
 ADMIN_AREA_IDS=<area id>,<area id>
 DEBUG=0
 DEBUG_ENDPOINTS=0          # or 1: the debug pages are admin-only in this mode
 SESSION_HTTPS_ONLY=1
 ```
-Give the database login `SELECT` on the organisation tables too (see `docs/DEPLOY.md`). Restart: `systemctl restart numbers-site`. `DEBUG=0` is
+Give the database login `SELECT` on `mission_organization.missionaries`, `public.org_node` and `public.org_edge` too (see `docs/DEPLOY.md`). Restart: `systemctl restart numbers-site`. `DEBUG=0` is
 safe now because template logins don't exist in this mode.
 
 ## 4. Check it works
@@ -67,4 +67,4 @@ safe now because template logins don't exist in this mode.
 | 503 "Cannot reach Cloudflare" | the container cannot fetch `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs` (DNS/firewall) |
 | "Access denied": not in the directory | the email Cloudflare verified differs from the one in the missionaries table (compared case-insensitively) |
 | "Access denied": not a zone leader | no `leadership` entry with scope `zone` and a role id in `ZL_ROLE_IDS`, and area not in `ADMIN_AREA_IDS` |
-| Signed in but "no zone in the portal matches" | the zone's name in the units table differs from the zone name in the form (or `[zone_stakes]`); see `/api/debug/unmatched` |
+| Signed in but "no zone in the portal matches" | the `scope_id` is not the `id` of a ZONE row in `org_node` (a zone with no areas that have units still exists, but is empty); see `/api/debug/mapping` |

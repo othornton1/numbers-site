@@ -19,5 +19,5 @@ NS.config = {
     { key: 'OD',   label: 'OD',   formTitle: 'People with a Baptismal Date', hardMax: 15, softMax: 8, snapshot: true },  // snapshot: monthly = value on date at end of period, NOT a sum
     { key: 'B/C',  label: 'B/C',  formTitle: 'People Who Are Baptized and Confirmed', hardMax: 10, softMax: 5 }
   ],
-  formQuestions: { zone: 'Pick your current Zone', area: 'Pick your current Teaching Area' }
+  formQuestions: { zone: 'Pick your current Zone', area: 'Pick your current Teaching Area', ward: 'Pick your current Ward or Branch' }   // zone is only a fallback: the zone follows from the area/ward
 };

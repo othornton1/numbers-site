@@ -52,31 +52,25 @@ class Settings(BaseSettings):
     cf_access_aud: str = ""                   # Application Audience (AUD) tag(s) of the Access application, comma separated
     cf_access_dev_jwks_file: str = ""         # DEBUG ONLY: read signing keys from this local JWKS file instead of Cloudflare
     access_cache_seconds: int = 60            # how long an email's permissions are cached (also how fast revocations apply)
-    org_schema: str = ""                      # organisation tables (zone leaders / admins are looked up here)
-    org_missionaries_table: str = ""
-    org_units_table: str = ""
+    org_schema: str = "mission_organization"  # the missionaries table (zone leaders / admins are looked up here)
+    org_missionaries_table: str = "missionaries"
     org_email_column: str = "email_address"
     org_leadership_column: str = "leadership"
-    org_area_column: str = "area_id"
-    org_units_id_column: str = "id"
-    org_units_name_column: str = "name"
+    org_area_column: str = "area_id"          # matches org_node.id (admins are listed by it)
     zl_role_ids: str = "2"                    # role ids (in the leadership JSON) that make someone a zone leader
     admin_area_ids: str = ""                  # missionaries in one of these areas are admins (all zones)
 
-    # where information comes from in the form / which stakes belong to which zones (see data/form_mapping.example.toml)
+    # where information comes from in the form (see data/form_mapping.example.toml)
     form_mapping_file: str = ""
-    report_by: str = ""                       # "" = use the mapping file; or zone | stake (overrides the file's toggle)
-    org_ecc_table: str = ""                   # ecclesiastical units table (stakes, wards, branches) in ORG_SCHEMA
-    org_ecc_number_column: str = "unit_number"
-    org_ecc_parent_column: str = "parent_unit_number"
-    org_ecc_name_column: str = "name"
-    org_ecc_type_column: str = "unit_type"
-    stake_types: str = "Stake"
-    ward_types: str = "Ward,Branch"
+
+    # the organisation graph: one row per zone/district/area/stake/ward in the node table, parent -> child links in the edge table
+    org_graph_schema: str = "public"
+    org_node_table: str = "org_node"          # id, name, type (ZONE | MISSION | DISTRICT | AREA | UNIT), has_units
+    org_edge_table: str = "org_edge"          # parent_id, child_id, position
 
     # data
     data_source: str = "fake"                 # fake | postgres
-    structure_source: str = ""                # file | derived | fake
+    structure_source: str = ""                # org | file | fake
     structure_file: str = ""
     store_path: str = "data/private/app.db"   # SQLite file for edits/submissions/audit (":memory:" for throwaway)
     database_url: str = ""
@@ -121,14 +115,6 @@ class Settings(BaseSettings):
         return _path(self.form_mapping_file)
 
     @property
-    def stake_type_set(self) -> list[str]:
-        return [t.strip().lower() for t in self.stake_types.split(",") if t.strip()]
-
-    @property
-    def ward_type_set(self) -> list[str]:
-        return [t.strip().lower() for t in self.ward_types.split(",") if t.strip()]
-
-    @property
     def cf_audiences(self) -> list[str]:
         return [a.strip() for a in self.cf_access_aud.split(",") if a.strip()]
 
@@ -157,15 +143,11 @@ class Settings(BaseSettings):
                 p.append("CF_ACCESS_TEAM_DOMAIN must look like yourteam.cloudflareaccess.com.")
             if not self.cf_audiences:
                 p.append("CF_ACCESS_AUD (the Access application's AUD tag) is required when AUTH_MODE=cloudflare.")
-            for name in ("org_schema", "org_missionaries_table", "org_units_table"):
-                if self.data_source == "postgres" and not getattr(self, name):
-                    p.append(f"{name.upper()} is required when AUTH_MODE=cloudflare.")
             if self.data_source == "fake" and not self.debug:
                 p.append("AUTH_MODE=cloudflare with DATA_SOURCE=fake is a development setup and needs DEBUG=1.")
             if self.cf_access_dev_jwks_file and not self.debug:
                 p.append("CF_ACCESS_DEV_JWKS_FILE only works with DEBUG=1 (it replaces Cloudflare's signing keys).")
-            for name in ("org_schema", "org_missionaries_table", "org_units_table", "org_email_column", "org_leadership_column",
-                         "org_area_column", "org_units_id_column", "org_units_name_column"):
+            for name in ("org_schema", "org_missionaries_table", "org_email_column", "org_leadership_column", "org_area_column"):
                 v = getattr(self, name)
                 if v and not _IDENT.match(v):
                     p.append(f"{name.upper()} must be a plain SQL identifier (letters, digits, underscore).")
@@ -186,16 +168,13 @@ class Settings(BaseSettings):
             if self.auth_mode == "debug" and self.host not in LOOPBACK and not self.allow_debug_auth_on_network:
                 p.append("Refusing to serve REAL data with debug auth on a non-loopback HOST. Keep HOST=127.0.0.1 "
                          "(use an SSH tunnel) until SSO exists, or set ALLOW_DEBUG_AUTH_ON_NETWORK=1 if you accept the risk.")
-        for name in ("org_ecc_table", "org_ecc_number_column", "org_ecc_parent_column", "org_ecc_name_column", "org_ecc_type_column"):
-            v = getattr(self, name)
-            if v and not _IDENT.match(v):
+        for name in ("org_graph_schema", "org_node_table", "org_edge_table"):
+            if not _IDENT.match(getattr(self, name)):
                 p.append(f"{name.upper()} must be a plain SQL identifier (letters, digits, underscore).")
-        if self.org_ecc_table and not self.org_schema:
-            p.append("ORG_SCHEMA is required when ORG_ECC_TABLE is set.")
-        if self.report_by and self.report_by.lower() not in ("zone", "stake"):
-            p.append("REPORT_BY must be zone or stake.")
-        if self.structure_source and self.structure_source not in ("file", "derived", "fake"):
-            p.append("STRUCTURE_SOURCE must be file, derived or fake.")
+        if self.structure_source and self.structure_source not in ("org", "file", "fake"):
+            p.append("STRUCTURE_SOURCE must be org, file or fake.")
+        if self.structure_source == "org" and self.data_source != "postgres":
+            p.append("STRUCTURE_SOURCE=org reads the organisation tables, so it needs DATA_SOURCE=postgres.")
         if self.structure_source == "file" and not self.structure_file:
             p.append("STRUCTURE_SOURCE=file needs STRUCTURE_FILE.")
         if self.auth_mode == "debug" and self.workers > 1 and not self.secret_key:

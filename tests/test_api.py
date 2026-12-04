@@ -152,7 +152,8 @@ def test_unmatched_debug_endpoint():
     with client() as c:
         login(c, "master@example.invalid")
         u = c.get("/api/debug/unmatched").json()
-        assert "Unknown Zone" in u["unknownZones"] and any("Demo Area ZZ" in k for k in u["unknownAreas"])
+        assert any("Demo Ward Nowhere" in k for k in u["noZone"]) and any("Demo Area ZZ" in k for k in u["unknownAreas"])
+        assert u["unknownWards"] == {"Demo Ward Nowhere": 1} and list(u["ambiguousWardNoArea"]) == ["Demo Ward 3"]
         assert c.get("/api/debug/status").json()["dataSource"] == "fake"
     with client(debug_endpoints=False) as c:
         login(c); assert c.get("/api/debug/status").status_code == 404

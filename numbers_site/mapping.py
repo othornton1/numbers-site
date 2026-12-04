@@ -1,4 +1,4 @@
-"""Where each piece of information comes from in the Google Form, and which stakes belong to which zones.
+"""Where each piece of information comes from in the Google Form.
 Defaults live in shared/metrics.json; a TOML file (FORM_MAPPING_FILE, see data/form_mapping.example.toml) overrides them.
 Questions are matched by title (case/extra spaces ignored) and/or by question id."""
 from __future__ import annotations
@@ -10,8 +10,10 @@ from dataclasses import dataclass, field
 from .config import SHARED, Settings
 from .util import norm
 
-ROLES = ("zone", "stake", "area", "ward")
-DEFAULT_STAKE_TITLE = "Pick your current Stake"
+ROLES = ("ward", "area", "zone")
+DEFAULT_WARD_TITLE = "Pick your current Ward or Branch"
+LEGACY = {"report_by": "the form no longer needs a zone/stake toggle: the zone is worked out from the ward and area",
+          "zone_stakes": "stakes and wards now come from the organisation database, so there is no stake-to-zone table to maintain"}
 
 
 class MappingError(ValueError):
@@ -52,38 +54,39 @@ def question_from(spec, where: str) -> Question:
 
 @dataclass
 class FormMapping:
-    report_by: str = "zone"                                   # "zone" | "stake"
     questions: dict[str, Question] = field(default_factory=dict)
     metrics: dict[str, Question] = field(default_factory=dict)
-    zone_stakes: dict[str, list[str]] = field(default_factory=dict)
     source: str = "built-in defaults"
+    warnings: list[str] = field(default_factory=list)
 
     def describe(self) -> dict:
-        return {"reportBy": self.report_by, "source": self.source,
+        return {"source": self.source, "warnings": self.warnings,
                 "questions": {k: v.describe() for k, v in self.questions.items()},
-                "metrics": {k: v.describe() for k, v in self.metrics.items()}, "zoneStakes": self.zone_stakes}
+                "metrics": {k: v.describe() for k, v in self.metrics.items()}}
 
 
 def default_mapping() -> FormMapping:
     cfg = json.loads((SHARED / "metrics.json").read_text())
     fq = cfg["formQuestions"]
     return FormMapping(
-        report_by="zone",
-        questions={"zone": question_from(fq["zone"], "zone"), "area": question_from(fq["area"], "area"),
-                   "stake": question_from(DEFAULT_STAKE_TITLE, "stake"), "ward": Question()},
+        questions={"ward": question_from(fq.get("ward") or DEFAULT_WARD_TITLE, "ward"), "area": question_from(fq["area"], "area"),
+                   "zone": question_from(fq["zone"], "zone")},
         metrics={m["key"]: question_from(m["formTitle"], m["key"]) for m in cfg["metrics"]})
 
 
 def parse_mapping(raw: dict, base: FormMapping | None = None, source: str = "file") -> FormMapping:
     m = base or default_mapping()
-    unknown = set(raw) - {"report_by", "questions", "metrics", "zone_stakes"}
+    warnings = list(m.warnings)
+    for key, why in LEGACY.items():
+        if key in raw:
+            warnings.append(f"[{key}] in the mapping file is ignored: {why}. You can delete it.")
+    unknown = set(raw) - {"questions", "metrics"} - set(LEGACY)
     if unknown:
-        raise MappingError(f"unknown top-level key(s) {sorted(unknown)}; allowed: report_by, [questions], [metrics], [zone_stakes]")
-    report_by = str(raw.get("report_by", m.report_by)).strip().lower()
-    if report_by not in ("zone", "stake"):
-        raise MappingError('report_by must be "zone" or "stake"')
+        raise MappingError(f"unknown top-level key(s) {sorted(unknown)}; allowed: [questions], [metrics]")
     questions = dict(m.questions)
     for k, spec in (raw.get("questions") or {}).items():
+        if k == "stake":
+            warnings.append("[questions].stake is ignored: the stake is worked out from the ward. You can delete it."); continue
         if k not in ROLES:
             raise MappingError(f"[questions]: unknown role '{k}' (allowed: {', '.join(ROLES)})")
         questions[k] = question_from(spec, f"[questions].{k}")
@@ -92,26 +95,9 @@ def parse_mapping(raw: dict, base: FormMapping | None = None, source: str = "fil
         if k not in metrics:
             raise MappingError(f"[metrics]: unknown metric '{k}' (known: {', '.join(metrics)})")
         metrics[k] = question_from(spec, f"[metrics].{k}")
-    zs: dict[str, list[str]] = {}
-    for zone, stakes in (raw.get("zone_stakes") or {}).items():
-        if not isinstance(stakes, list) or not all(isinstance(x, (str, int)) for x in stakes):
-            raise MappingError(f'[zone_stakes]."{zone}" must be a list of stake names or unit numbers')
-        zs[str(zone)] = [str(x) for x in stakes]
-    seen: dict[str, str] = {}
-    for zone, stakes in zs.items():
-        for st in stakes:
-            if norm(st) in seen and seen[norm(st)] != zone:
-                pass                      # a stake may span zones; stake-mode entries then go to the first zone listed
-            seen.setdefault(norm(st), zone)
-    out = FormMapping(report_by, questions, metrics, zs or m.zone_stakes, source)
-    if out.report_by == "stake":
-        if not out.questions["stake"]:
-            raise MappingError('report_by = "stake" needs a [questions] stake entry')
-        if not out.zone_stakes:
-            raise MappingError('report_by = "stake" needs a [zone_stakes] table (which stakes belong to which zone)')
-    elif not out.questions["zone"]:
-        raise MappingError('report_by = "zone" needs a [questions] zone entry')
-    return out
+    if not questions["ward"] and not questions["area"]:
+        raise MappingError("[questions] needs at least a ward or an area question: that is how an entry finds its zone")
+    return FormMapping(questions, metrics, source, warnings)
 
 
 def load_mapping(s: Settings) -> FormMapping:
@@ -126,8 +112,6 @@ def load_mapping(s: Settings) -> FormMapping:
             raise MappingError(f"{path}: not valid TOML: {e}")
         except MappingError as e:
             raise MappingError(f"{path}: {e}")
-    if s.report_by:                                         # env override of the toggle
-        m = parse_mapping({"report_by": s.report_by}, m, m.source + " + REPORT_BY")
     return m
 
 
