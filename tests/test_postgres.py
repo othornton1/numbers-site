@@ -77,56 +77,31 @@ GRAPH_EDGES = [(1, 500000005, 0), (1, 500000006, 1), (500000005, 20, 0), (20, 30
 
 
 @pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
-def test_graph_and_org_directory_sql():
-    """The structure from org_node/org_edge (int8 ids) and the zone leader / admin lookup against real tables
-    (jsonb and text leadership columns, mixed-case emails, duplicate rows, leadership stored as text inside JSON)."""
-    import psycopg
-    from numbers_site.errors import ServiceError
-    lead = lambda *ids, role=2: json.dumps([{"scope": "zone", "role_id": role, "scope_id": i, "role_name": "X"} for i in ids])
+def test_graph_sql_and_gateway_zone_matching():
+    """The structure from org_node/org_edge (int8 ids) read through real SQL, and a gateway token whose scope is a zone's node id."""
+    import psycopg, jwt, time
+    from fastapi.testclient import TestClient
     with psycopg.connect(URL, autocommit=True) as c:
         c.execute("DROP SCHEMA IF EXISTS org_test CASCADE"); c.execute("CREATE SCHEMA org_test")
         c.execute("CREATE TABLE org_test.org_node (id int8 primary key, name text, type text, has_units boolean)")
         c.execute("CREATE TABLE org_test.org_edge (parent_id int8, child_id int8, position int)")
         for r in GRAPH_NODES: c.execute("INSERT INTO org_test.org_node VALUES (%s,%s,%s,%s)", r)
         for r in GRAPH_EDGES: c.execute("INSERT INTO org_test.org_edge VALUES (%s,%s,%s)", r)
-        for table, typ in (("people_jsonb", "jsonb"), ("people_text", "text")):
-            c.execute(f"CREATE TABLE org_test.{table} (email_address text, leadership {typ}, area_id int8)")
-            rows = [("Mixed.Case@Example.Invalid", lead(500000005), 3), ("two.rows@example.invalid", lead(500000005), 4), ("two.rows@example.invalid", lead(500000006), 4),
-                    ("admin@example.invalid", None, 900), ("assistant@example.invalid", lead(500000005, role=3), 3), ("nulls@example.invalid", None, None),
-                    ("seven@example.invalid", lead(7), 3)]
-            for r in rows:
-                c.execute(f"INSERT INTO org_test.{table} VALUES (%s, %s, %s)", r)
-        c.execute("INSERT INTO org_test.people_text VALUES ('junk@example.invalid', 'not json at all', 3)")
-        c.execute("INSERT INTO org_test.people_text VALUES ('twice@example.invalid', %s, 3)", (json.dumps(lead(500000006)),))
     try:
-        for table in ("people_jsonb", "people_text"):
-            s = settings(data_source="postgres", database_url=URL, db_schema="numbers_test", db_table="x", weekly_form_id="F", debug=True,
-                         auth_mode="cloudflare", cf_access_team_domain="acme.cloudflareaccess.com", cf_access_aud="a", admin_area_ids="900",
-                         org_schema="org_test", org_missionaries_table=table, org_graph_schema="org_test")
-            app = create_app(s)
-
-            async def run():
-                await app.state.service.ensure_ready()
-                az = app.state.auth.authorizer
-                try:
-                    st = await app.state.structure.get()
-                    assert app.state.structure.mode == "org"
-                    assert [(z["id"], z["name"], [(a["name"], a["wards"]) for a in z["areas"]]) for z in st["zones"]] == [
-                        ("500000005", "Zone Five", [("Area One", ["Ward One", "Ward Two"]), ("Area Two", ["Ward Two"])]),
-                        ("500000006", "Zone Six", [("Area Four", ["Ward Two", "Ward Three"])])]
-                    assert [(k["name"], k["wards"]) for k in st["stakes"]] == [("Stake X", ["Ward One", "Ward Two", "Ward Three"])] and st["issues"] == []
-                    u = await az.resolve("mixed.case@example.invalid"); assert u["zoneIds"] == ["500000005"] and u["zoneNames"] == ["Zone Five"] and not u["master"]
-                    u = await az.resolve("TWO.ROWS@example.invalid"); assert u["zoneIds"] == ["500000005", "500000006"]                  # duplicate rows are merged
-                    u = await az.resolve("admin@example.invalid"); assert u["master"] and u["zoneIds"] == ["500000005", "500000006"]
-                    u = await az.resolve("seven@example.invalid"); assert u["zoneIds"] == [] and u["unmatchedZones"] == ["zone #7"]
-                    if table == "people_text":
-                        u = await az.resolve("twice@example.invalid"); assert u["zoneIds"] == ["500000006"]
-                    for who in ("assistant@example.invalid", "nulls@example.invalid", "junk@example.invalid", "nobody@example.invalid"):
-                        with pytest.raises(ServiceError) as e: await az.resolve(who)
-                        assert e.value.status == 403
-                finally:
-                    await app.state.service.shutdown()
-            asyncio.run(run())
+        s = settings(data_source="postgres", database_url=URL, db_schema="numbers_test", db_table="x", weekly_form_id="F", debug=True,
+                     auth_mode="gateway", gateway_secret="g" * 40, secret_key="s" * 40, org_graph_schema="org_test")
+        tok = lambda scope: jwt.encode({"sub": "42", "scope": scope, "exp": int(time.time()) + 60}, "g" * 40, algorithm="HS256")
+        with TestClient(create_app(s), base_url="http://testserver", follow_redirects=False) as c:
+            assert c.get("/api/auth/callback", params={"token": tok(500000005)}).headers["location"] == "/portal/"
+            sess = c.get("/api/session").json()
+            assert sess["zones"] == ["500000005"] and sess["zoneNames"] == ["Zone Five"] and sess["missionaryId"] == "42"
+            z = c.get("/api/structure").json()
+            assert [(z["id"], z["name"], [(a["name"], a["wards"]) for a in z["areas"]]) for z in z["zones"]] == [
+                ("500000005", "Zone Five", [("Area One", ["Ward One", "Ward Two"]), ("Area Two", ["Ward Two"])])]
+            assert c.get("/api/zones/500000006/entries?from=2026-01-01&to=2026-01-07").status_code == 403
+        with TestClient(create_app(s), base_url="http://testserver", follow_redirects=False) as c:
+            c.get("/api/auth/callback", params={"token": tok("500000006,7")})
+            sess = c.get("/api/session").json(); assert sess["zones"] == ["500000006"] and sess["unmatchedZones"] == ["zone #7"]
     finally:
         with psycopg.connect(URL, autocommit=True) as c:
             c.execute("DROP SCHEMA IF EXISTS org_test CASCADE")

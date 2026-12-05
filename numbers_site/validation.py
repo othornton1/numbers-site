@@ -21,6 +21,14 @@ def _metric(key: str) -> dict:
     return next(m for m in METRICS if m["key"] == key)
 
 
+def same_place(h: dict, e: dict) -> bool:
+    """Is this history row the same team/ward as the entry? By id when both know their ids (survives renames; a ward that moved to
+    another area starts a new series), otherwise by names. Matches samePlace in public/js/validation.js."""
+    if h.get("wardId") and e.get("wardId") and h.get("areaId") and e.get("areaId"):
+        return h["wardId"] == e["wardId"] and h["areaId"] == e["areaId"]
+    return h.get("area") == e.get("area") and h.get("ward") == e.get("ward")
+
+
 def breakdown(entry: dict, history: list[dict], key: str) -> dict:
     """Calculated monthly figure. Normal stats: this month's already-submitted weeks for the same ward + this week.
     Snapshot stats (OD): the value at the end of the period, i.e. this week's value, never a sum."""
@@ -30,7 +38,7 @@ def breakdown(entry: dict, history: list[dict], key: str) -> dict:
     parts: list[dict] = []
     if is_date(entry["date"]):
         mk, ws = month_key(entry["date"]), week_start(entry["date"])
-        sel = [h for h in history if h.get("area") == entry["area"] and h.get("ward") == entry["ward"]
+        sel = [h for h in history if same_place(h, entry)
                and month_key(h["date"]) == mk and h["date"] < ws and h.get("id") != entry.get("id")]
         sel.sort(key=lambda h: h["date"])
         parts = [{"date": h["date"], "wa": _val((h["metrics"].get(key) or {}).get("wa")),

@@ -13,15 +13,14 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.staticfiles import StaticFiles
 
 from . import __version__
-from .api import auth_router
+from .api import auth_router, gateway_router
 from .api import debug as debug_router
 from .api import router
-from .auth import CloudflareAuth, DebugAuth
+from .auth import DebugAuth, GatewayAuth
 from .config import ROOT, Settings, load_settings
 from .errors import ServiceError
 from .mapping import MappingError, load_mapping
 from .graph import PgGraph
-from .org import Authorizer, FakeOrg, PgOrg
 from .service import Service
 from .sources import make_source
 from .store import Store
@@ -49,11 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     store = Store(s.store_file)
     structure = StructureProvider(s, PgGraph(s, source) if s.data_source == "postgres" else None)
     service = Service(s, source, store, structure, mapping)
-    if s.auth_mode == "cloudflare":
-        org = PgOrg(s, source) if s.data_source == "postgres" else FakeOrg()
-        auth = CloudflareAuth(s, Authorizer(s, org, structure))
-    else:
-        auth = DebugAuth(s, structure)
+    auth = GatewayAuth(s, structure) if s.auth_mode == "gateway" else DebugAuth(s, structure)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -68,12 +63,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings, app.state.source, app.state.store = s, source, store
     app.state.structure, app.state.service, app.state.auth, app.state.mapping = structure, service, auth, mapping
 
-    if s.auth_mode == "debug":                      # cloudflare mode is stateless: every request carries Cloudflare's signed token
-        secret = s.secret_key or secrets.token_urlsafe(48)
-        if not s.secret_key:
-            log.warning("SECRET_KEY not set: using a throwaway key (sessions reset on restart). Fine for debugging only.")
-        app.add_middleware(SessionMiddleware, secret_key=secret, session_cookie="numbers_session", max_age=8 * 3600,
-                           same_site="lax", https_only=s.session_https_only)
+    secret = s.secret_key or secrets.token_urlsafe(48)               # signs the session cookie (template login, or the gateway hand-off)
+    if not s.secret_key:
+        log.warning("SECRET_KEY not set: using a throwaway key (sessions reset on restart). Fine for debugging only.")
+    app.add_middleware(SessionMiddleware, secret_key=secret, session_cookie="numbers_session",
+                       max_age=s.gateway_session_seconds if s.auth_mode == "gateway" else 8 * 3600, same_site="lax", https_only=s.session_https_only)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -106,8 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse({"error": str(e) if s.debug else "Server error"}, status_code=500)
 
     app.include_router(router)
-    if s.auth_mode == "debug":
-        app.include_router(auth_router)
+    app.include_router(gateway_router if s.auth_mode == "gateway" else auth_router)
     if s.show_debug_endpoints:
         app.include_router(debug_router)
 

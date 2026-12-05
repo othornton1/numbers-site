@@ -63,7 +63,7 @@
   const count = (e, l) => (S.results[e.id] || []).filter(i => i.level === l).length;
 
   /* ---------- render ---------- */
-  function renderAll() { $('areas').innerHTML = zone().areas.map(a => `<option value="${esc(a.name)}">`).join(''); validateAll(); renderToolbar(); renderTabs(); renderProps(); renderGrid(); renderPanel(); applyMarks(); updateFormula(); }
+  function renderAll() { validateAll(); renderToolbar(); renderTabs(); renderProps(); renderGrid(); renderPanel(); applyMarks(); updateFormula(); }
   function refresh() { validateAll(); renderToolbar(); renderTabs(); renderPanel(); applyMarks(); updateFormula(); }
 
   function renderToolbar() {
@@ -96,18 +96,38 @@
     const t = $('list').querySelector('.item.sel'); if (t) t.scrollIntoView({ block: 'nearest' });
   }
 
+  // ---- ward <-> area: both lists show everything in the zone (from the organisation graph); whatever does not fit the other is greyed out ----
+  const zoneWards = z => [...new Set(z.areas.flatMap(a => a.wards))].sort((x, y) => x.localeCompare(y));
+  const areaByName = n => zone().areas.find(x => x.name === n);
+  const stakeOf = w => (S.structure.stakes || []).find(k => k.wards.includes(w));
+  // the ward was changed: keep the area if it covers the ward, else the covering area that overlaps most with the old one
+  function fixAreaForWard(e) {
+    const covering = zone().areas.filter(a => a.wards.includes(e.ward)), old = areaByName(e.area);
+    if (!e.ward || !covering.length || (old && old.wards.includes(e.ward))) return;
+    const overlap = a => old ? a.wards.filter(w => old.wards.includes(w)).length : 0;
+    e.area = covering.reduce((best, a) => (overlap(a) > overlap(best) ? a : best), covering[0]).name;
+  }
+  // the area was changed: keep the ward if the area covers it, else the only ward, else a ward of the same stake, else none
+  function fixWardForArea(e) {
+    const a = areaByName(e.area); if (!a || a.wards.includes(e.ward)) return;
+    const st = stakeOf(e.ward), same = st ? a.wards.filter(w => st.wards.includes(w)) : [];
+    e.ward = a.wards.length === 1 ? a.wards[0] : same.length ? same[0] : '';
+  }
+
   function renderProps() {
     const e = cur(); if (!e) { $('props').innerHTML = ''; return; }
-    const lk = locked(e) ? 'disabled' : '', a = zone().areas.find(x => x.name === e.area);
-    let wards = a ? a.wards : [];
-    const stake = (S.structure.stakes || []).find(k => k.name === e.stake);          // the form's stake narrows the ward choices
-    if (stake) { const both = wards.filter(w => stake.wards.includes(w)); wards = both.length ? both : (a ? wards : stake.wards); }
-    const opts = ['<option value="">Select ward…</option>'].concat((e.ward && !wards.includes(e.ward) ? [e.ward] : []).concat(wards)
-      .map(w => `<option ${w === e.ward ? 'selected' : ''}>${esc(w)}</option>`)).join('');
+    const lk = locked(e) ? 'disabled' : '', z = zone(), selArea = areaByName(e.area);
+    // options that do not fit the other dropdown are greyed but still selectable: picking one adjusts the other (fixAreaForWard / fixWardForArea)
+    const option = (value, selected, ok) => `<option value="${esc(value)}" class="${ok ? '' : 'off'}" ${selected ? 'selected' : ''}>${esc(value)}</option>`;
+    const wards = zoneWards(z), areas = z.areas.map(a => a.name);
+    const wOpts = ['<option value="">Select ward…</option>'].concat((e.ward && !wards.includes(e.ward) ? [option(e.ward, true, true)] : [])
+      .concat(wards.map(w => option(w, w === e.ward, !selArea || selArea.wards.includes(w))))).join('');
+    const aOpts = ['<option value="">Select area…</option>'].concat((e.area && !areas.includes(e.area) ? [option(e.area, true, true)] : [])
+      .concat(z.areas.map(a => option(a.name, a.name === e.area, !e.ward || a.wards.includes(e.ward))))).join('');
     $('props').innerHTML = `
       <label>Date<input type="date" data-h="date" value="${esc(e.date)}" ${lk}></label>
-      <label>Ward<select data-h="ward" ${lk}>${opts}</select></label>
-      <label>Area name<input list="areas" data-h="area" value="${esc(e.area)}" ${lk}></label>${e.stake ? `<label>Stake<input value="${esc(e.stake)}" disabled></label>` : ''}`;
+      <label>Ward<select data-h="ward" ${lk}>${wOpts}</select></label>
+      <label>Area<select data-h="area" ${lk}>${aOpts}</select></label>${e.stake ? `<label>Stake<input class="stake" value="${esc(e.stake)}" disabled></label>` : ''}`;
   }
 
   function renderGrid() {
@@ -159,7 +179,7 @@
       } else if (issue) t.innerHTML = `${ic(issue.level === 'error' ? 'error' : 'warn', issue.level === 'error' ? 't-err' : 't-warn')}<span class="${issue.level === 'error' ? 't-err' : 't-warn'}">${esc(issue.msg)}</span>`;
       else t.innerHTML = '<span class="t-mute">Right-click for history of this stat for this ward.</span>';
     } else if (S.prop) {
-      ref.innerHTML = `<b>Entry</b><span>${esc({ date: 'Date', ward: 'Ward', area: 'Area name' }[S.prop])}</span>`;
+      ref.innerHTML = `<b>Entry</b><span>${esc({ date: 'Date', ward: 'Ward', area: 'Area' }[S.prop])}</span>`;
       const issue = r.find(i => i.field === S.prop);
       t.innerHTML = issue ? `<span class="${issue.level === 'error' ? 't-err' : 't-warn'}">${esc(issue.msg)}</span>` : '';
     } else { ref.innerHTML = `<b>—</b><span>${esc(label(e))}</span>`; t.innerHTML = '<span class="t-mute">Select a cell. Right-click it for the calculated monthly, history and fill options.</span>'; }
@@ -235,7 +255,7 @@
   NS._useRow = async key => { S.cell = { m: key, f: 'ma' }; $('insight').close(); await ctxAct('useRow'); };
 
   function histHtml(e, md) {
-    const k = md.key, rows = S.history.filter(h => h.area === e.area && h.ward === e.ward).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12);
+    const k = md.key, rows = S.history.filter(h => NS.validation.samePlace(h, e)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12);
     const pts = rows.slice().reverse().map(h => ({ d: h.date, a: +h.metrics[k].wa || 0, g: +h.metrics[k].wg || 0 }));
     pts.push({ d: e.date, a: +e.metrics[k].wa || 0, g: +e.metrics[k].wg || 0, now: true });
     const mx = Math.max(1, ...pts.map(p => Math.max(p.a, p.g))), W = 600, H = 100, bw = W / pts.length;
@@ -261,18 +281,13 @@
       const e = cur(), t = ev.target; if (!e || locked(e)) return;
       if (t.dataset.m) e.metrics[t.dataset.m][t.dataset.f] = t.value;
       else if (t.dataset.h === 'date') e.date = t.value;
-      else if (t.dataset.h === 'area') e.area = t.value;
       else return;
       refresh();
     };
     const onChange = ev => {
       const e = cur(), t = ev.target; if (!e || locked(e)) return;
-      if (t.dataset.h === 'ward') { e.ward = t.value; refresh(); }
-      if (t.dataset.h === 'area') {
-        const a = zone().areas.find(x => x.name === e.area);
-        if (a && !a.wards.includes(e.ward)) e.ward = a.wards.length === 1 ? a.wards[0] : '';
-        validateAll(); renderToolbar(); renderTabs(); renderProps(); renderPanel(); applyMarks(); updateFormula();
-      }
+      if (t.dataset.h === 'ward') { e.ward = t.value; fixAreaForWard(e); e.areaId = e.wardId = ''; e.stake = (stakeOf(e.ward) || {}).name || ''; refresh(); renderProps(); }
+      if (t.dataset.h === 'area') { e.area = t.value; fixWardForArea(e); e.areaId = e.wardId = ''; e.stake = (stakeOf(e.ward) || {}).name || ''; refresh(); renderProps(); }
       if (t.dataset.m || t.dataset.h) persist(e);
     };
     for (const id of ['grid', 'props']) { $(id).addEventListener('input', onEdit); $(id).addEventListener('change', onChange); }

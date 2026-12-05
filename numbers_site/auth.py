@@ -1,21 +1,24 @@
 """Authentication.
-  debug      template logins picked on /login/ (signed session cookie). Anyone who can reach the server can use any of them.
-  cloudflare Cloudflare Access in front of the site. Every request carries a signed JWT (Cf-Access-Jwt-Assertion); we verify
-             the signature, issuer, audience and expiry, take the email from the token (never from a plain header), and look the
-             email up in the organisation database (see org.py)."""
+  debug    template logins picked on /login/ (signed session cookie). Anyone who can reach the server can use any of them.
+  gateway  Cloudflare Access protects the hostname and validates the person's account. A separate service then decides whether they are
+           a zone leader and which zone they lead, and sends the browser here with a signed token (a JWT) that carries the missionary's
+           id and the zone(s) they lead. We verify the token, keep a signed session cookie, and place the zone(s) in the current
+           organisation graph. This site no longer looks anyone up in a database or checks Cloudflare's token itself.
+           The gateway part is deliberately small and written to be edited: see the "EDIT HERE" markers and docs/AUTH.md."""
 from __future__ import annotations
 
 import json
 import logging
+import re
+import time
+from urllib.parse import quote, urlencode
 
 import jwt
-from anyio import to_thread
 from fastapi import Request
 
 from .config import Settings
 from .errors import ServiceError
 from .forms import norm
-from .org import Authorizer
 from .structure import StructureProvider
 
 log = logging.getLogger("numbers_site.auth")
@@ -64,64 +67,132 @@ class DebugAuth:
         return await self.resolve(request.session.get("email") or self.s.debug_autologin)
 
 
-# ---- cloudflare access ---------------------------------------------------------------------------
-class AccessKeysUnavailable(Exception):
-    pass
+# ---- gateway hand-off ----------------------------------------------------------------------------
+def parse_scope(value) -> list[str]:
+    """The zone(s) a token says the person leads, as a list of strings.  EDIT HERE if the gateway sends something else.
+    Accepts: 123 | "123" | "123,456" | "123 456" | ["123", 456] | [{"zone": 123}] | [{"id": 123}] | [{"scope_id": 123, "scope": "zone"}] | "*" (all)."""
+    if value is None or value == "":
+        return []
+    if isinstance(value, bool):
+        return []
+    if isinstance(value, (int, float)):
+        return [str(int(value))]
+    if isinstance(value, str):
+        return [x for x in re.split(r"[\s,;]+", value.strip()) if x]
+    if isinstance(value, dict):
+        for k in ("zone", "zone_id", "zoneId", "scope_id", "id"):
+            if k in value:
+                return parse_scope(value[k])
+        return []
+    if isinstance(value, (list, tuple, set)):
+        out: list[str] = []
+        for v in value:
+            out += parse_scope(v)
+        return list(dict.fromkeys(out))
+    return []
 
 
-class AccessVerifier:
-    """Verifies Cloudflare Access JWTs (RS256) against the team's published signing keys."""
-    def __init__(self, s: Settings):
-        self.issuer = f"https://{s.cf_team_host}"
-        self.audiences = s.cf_audiences
-        self._file_keys = None
-        if s.cf_access_dev_jwks_file:                              # DEBUG only (settings refuse it otherwise)
-            self._file_keys = jwt.PyJWKSet.from_dict(json.loads(open(s.cf_access_dev_jwks_file).read()))
-            self._client = None
-        else:
-            self._client = jwt.PyJWKClient(f"{self.issuer}/cdn-cgi/access/certs", cache_keys=True, lifespan=3600, timeout=5)
+def truthy(v) -> bool:
+    return v is True or (isinstance(v, str) and v.strip().lower() in ("1", "true", "yes")) or (isinstance(v, int) and not isinstance(v, bool) and v == 1)
 
-    def _key(self, token: str):
-        if self._file_keys is not None:
-            kid = jwt.get_unverified_header(token).get("kid")
-            for k in self._file_keys.keys:
-                if k.key_id == kid:
-                    return k.key
-            raise jwt.InvalidTokenError("unknown signing key")
-        try:
-            return self._client.get_signing_key_from_jwt(token).key
-        except jwt.PyJWKClientConnectionError as e:
-            raise AccessKeysUnavailable(str(e)) from e
 
+class GatewayAuth:
+    mode = "gateway"
+
+    def __init__(self, s: Settings, structure: StructureProvider):
+        self.s, self.structure = s, structure
+        self.key = self._load_key()
+
+    # ---- EDIT HERE: the key the token is checked with ------------------------------------------
+    def _load_key(self):
+        algs = self.s.gateway_algs
+        if any(a.upper().startswith("HS") for a in algs):
+            return self.s.gateway_secret
+        return open(self.s.gateway_public_key_file, "rb").read()          # PEM public key / certificate (RS256, ES256, ...)
+
+    # ---- EDIT HERE: how a token is verified ----------------------------------------------------
     def verify(self, token: str) -> dict:
-        key = self._key(token)
-        return jwt.decode(token, key, algorithms=["RS256"], audience=self.audiences, issuer=self.issuer, leeway=30,
-                          options={"require": ["exp", "iat", "iss", "aud"]})
+        """Signature, expiry (required), and issuer / audience when configured. Raises jwt.PyJWTError."""
+        opts = {"require": ["exp"] + (["iss"] if self.s.gateway_issuer else []) + (["aud"] if self.s.gateway_audience else []),
+                "verify_aud": bool(self.s.gateway_audience)}
+        return jwt.decode(token, self.key, algorithms=self.s.gateway_algs, issuer=self.s.gateway_issuer or None,
+                          audience=self.s.gateway_audience or None, leeway=self.s.gateway_leeway, options=opts)
 
+    # ---- EDIT HERE: what the claims mean -------------------------------------------------------
+    def identity(self, claims: dict) -> dict:
+        """The person described by a verified token: {id, email, name, scope: [zone ids], admin}."""
+        s = self.s
+        mid = str(claims.get(s.gateway_claim_id) or "").strip()
+        if not mid:
+            raise ServiceError(401, f'The sign-in token has no "{s.gateway_claim_id}" (missionary id).')
+        scope = parse_scope(claims.get(s.gateway_claim_scope))
+        admin = truthy(claims.get(s.gateway_claim_admin)) or mid in s.gateway_admins or "*" in scope
+        scope = [z for z in scope if z != "*"]
+        if not scope and not admin:
+            raise ServiceError(403, "You are signed in, but the sign-in service did not give you a zone to manage.")
+        email = str(claims.get(s.gateway_claim_email) or "").strip()
+        return {"id": mid, "email": email, "name": str(claims.get(s.gateway_claim_name) or email or mid).strip(), "scope": scope, "admin": admin}
 
-class CloudflareAuth:
-    mode = "cloudflare"
+    # ---- how the identity becomes a portal user ------------------------------------------------
+    async def user_from(self, ident: dict) -> dict:
+        """Zones are matched against the CURRENT organisation graph on every request, so a renamed or moved zone just works."""
+        st = await self.structure.get()
+        known = {z["id"]: z for z in st["zones"]}
+        ids = list(known) if ident["admin"] else [i for i in ident["scope"] if i in known]
+        return {"email": ident["email"] or f"missionary-{ident['id']}", "missionaryId": ident["id"], "name": ident["name"], "master": ident["admin"],
+                "zoneIds": ids, "zoneNames": [known[i]["name"] for i in ids],
+                "unmatchedZones": [] if ident["admin"] else [f"zone #{i}" for i in ident["scope"] if i not in known]}
 
-    def __init__(self, s: Settings, authorizer: Authorizer, verifier: AccessVerifier | None = None):
-        self.s, self.authorizer = s, authorizer
-        self.verifier = verifier or AccessVerifier(s)
+    def check(self, token: str) -> dict:
+        try:
+            return self.identity(self.verify(token))
+        except jwt.ExpiredSignatureError:
+            raise ServiceError(401, "That sign-in has expired. Please sign in again.")
+        except jwt.PyJWTError as e:
+            log.warning("rejected gateway token: %s", e.__class__.__name__)
+            raise ServiceError(401, "The sign-in token was not accepted. Please sign in again.")
+
+    # ---- sessions and redirects ----------------------------------------------------------------
+    def sign_in(self, request: Request, token: str) -> dict:
+        ident = self.check(token)
+        request.session.clear()
+        request.session["gw"] = {**ident, "at": int(time.time())}
+        return ident
+
+    def callback_url(self, request: Request) -> str:
+        base = self.s.gateway_public_url.rstrip("/") or str(request.base_url).rstrip("/")
+        return f"{base}/api/auth/callback"
+
+    def login_url(self, request: Request) -> str:
+        """Where an unauthenticated browser should go (EDIT HERE if the gateway wants a different shape of URL)."""
+        url = self.s.gateway_login_url
+        if not url:
+            return ""
+        if not self.s.gateway_return_param:
+            return url
+        return url + ("&" if "?" in url else "?") + urlencode({self.s.gateway_return_param: self.callback_url(request)}, quote_via=quote)
+
+    def _unauthenticated(self, request: Request, msg: str) -> ServiceError:
+        return ServiceError(401, msg, extra={"loginUrl": self.login_url(request)})
 
     async def current(self, request: Request) -> dict:
-        token = request.headers.get("cf-access-jwt-assertion") or request.cookies.get("CF_Authorization")
-        if not token:
-            raise ServiceError(401, "Not signed in: no Cloudflare Access token on the request. Open the site through its public address.")
-        try:
-            claims = await to_thread.run_sync(self.verifier.verify, token)
-        except AccessKeysUnavailable:
-            log.error("cannot fetch Cloudflare signing keys")
-            raise ServiceError(503, "Cannot reach Cloudflare to check your sign-in right now. Try again shortly.")
-        except jwt.PyJWTError as e:
-            log.warning("rejected access token: %s", e.__class__.__name__)
-            raise ServiceError(401, "Your sign-in token was rejected. Reload the page to sign in again.")
-        email = claims.get("email")
-        if not email:
-            raise ServiceError(401, "This token has no user email (service tokens are not allowed here).")
-        return await self.authorizer.resolve(email)
+        header = self.s.gateway_token_header
+        if header and request.headers.get(header):                       # stateless: the token travels with every request
+            token = request.headers[header]
+            token = token[7:] if token.lower().startswith("bearer ") else token
+            try:
+                return await self.user_from(self.check(token))
+            except ServiceError as e:
+                if e.status == 401:
+                    raise self._unauthenticated(request, e.message)
+                raise
+        gw = request.session.get("gw")
+        if not gw:
+            raise self._unauthenticated(request, "Not signed in.")
+        if time.time() - gw.get("at", 0) > self.s.gateway_session_seconds:
+            request.session.clear()
+            raise self._unauthenticated(request, "Your sign-in has expired. Please sign in again.")
+        return await self.user_from(gw)
 
 
 async def current_user(request: Request) -> dict:

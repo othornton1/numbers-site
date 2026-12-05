@@ -146,3 +146,6 @@ table.mini{width:100%;border-collapse:collapse}.mini th{font:500 11px var(--ui);
 .note{margin:12px 0 0;color:var(--mute);line-height:1.45}.note.snap{background:var(--warn-bg);border:1px solid var(--warn-bd);color:var(--warn-tx);padding:9px 12px;border-radius:2px;margin:0 0 12px}
 svg.chart{width:100%;height:110px;display:block;margin:4px 0 10px}
 svg.chart .base{stroke:var(--ctl)}svg.chart .b{fill:var(--bar)}svg.chart .b.now{fill:var(--primary)}svg.chart .g{fill:var(--warn)}
+
+select option.off{color:var(--mute)}
+.props input.stake{min-width:270px}

@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import current_master, current_user
@@ -83,10 +84,35 @@ async def auth_logout(request: Request):
     return {"ok": True}
 
 
+# ---- gateway hand-off (only registered when AUTH_MODE=gateway; see docs/AUTH.md) -----------------
+gateway_router = APIRouter(prefix="/api")
+
+
+@gateway_router.get("/auth/callback")
+async def gateway_callback(request: Request):
+    """The sign-in service sends the browser here with ?token=<signed token>. We verify it, start a session and move on (303), so the
+    token does not stay in the address bar. A refused token goes to the login page with the reason."""
+    s, auth = _cfg(request), request.app.state.auth
+    try:
+        token = request.query_params.get(s.gateway_token_param, "")
+        if not token:
+            raise ServiceError(400, "No sign-in token came with that request.")
+        auth.sign_in(request, token)
+    except ServiceError as e:
+        return RedirectResponse(f"/login/?error={quote(e.message)}", status_code=303)
+    return RedirectResponse(s.gateway_landing, status_code=303)
+
+
+@gateway_router.post("/auth/logout")
+async def gateway_logout(request: Request):
+    request.session.clear()
+    return {"ok": True, "redirect": _cfg(request).gateway_logout_url or None}
+
+
 # ---- authenticated -----------------------------------------------------------------------------
 @router.get("/session")
 async def session(user: dict = Depends(current_user)):
-    return {"email": user["email"], "name": user["name"], "master": user["master"], "zones": user["zoneIds"],
+    return {"email": user["email"], "missionaryId": user.get("missionaryId"), "name": user["name"], "master": user["master"], "zones": user["zoneIds"],
             "zoneNames": user.get("zoneNames", []), "unmatchedZones": user.get("unmatchedZones", [])}
 
 

@@ -10,6 +10,9 @@
 Ids are int8 in the database and are strings everywhere in the app (JavaScript cannot hold them exactly)."""
 from __future__ import annotations
 
+import hashlib
+import json
+
 from .config import Settings
 
 BIG = 10 ** 9
@@ -41,13 +44,14 @@ def build_structure(nodes, edges) -> dict:
         areas = []
         for aid in area_ids:
             a = by_id[aid]
-            wards = [by_id[w]["name"] for w in of_type(aid, "UNIT") if by_id[w]["name"]]
+            unit_ids = [w for w in of_type(aid, "UNIT") if by_id[w]["name"]]
+            wards = [by_id[w]["name"] for w in unit_ids]
             if a["has_units"] is False or not wards or not a["name"]:
                 continue                                      # areas with no assigned units do not report here
             if a["name"].lower() in seen_areas and seen_areas[a["name"].lower()] != aid:
                 issues.append(f'area name "{a["name"]}" is used by more than one area (ids {seen_areas[a["name"].lower()]} and {aid})')
             seen_areas[a["name"].lower()] = aid
-            areas.append({"id": aid, "name": a["name"], "wards": wards})
+            areas.append({"id": aid, "name": a["name"], "wards": wards, "wardIds": unit_ids})
         zones.append({"id": zid, "name": by_id[zid]["name"], "areas": areas})
     zones.sort(key=lambda z: z["name"].lower())
 
@@ -68,7 +72,14 @@ def build_structure(nodes, edges) -> dict:
     for z in zones:
         if not z["areas"]:
             issues.append(f'zone "{z["name"]}" has no areas with units')
-    return {"zones": zones, "stakes": stakes, "wardIds": ward_ids, "issues": issues}
+    st = {"zones": zones, "stakes": stakes, "wardIds": ward_ids, "issues": issues}
+    st["fingerprint"] = fingerprint(st)
+    return st
+
+
+def fingerprint(st: dict) -> str:
+    """Changes whenever a zone, area, stake or ward is added, removed, renamed or moved."""
+    return hashlib.sha1(json.dumps([st["zones"], st["stakes"], st.get("wardIds", {})], sort_keys=True).encode()).hexdigest()
 
 
 class PgGraph:

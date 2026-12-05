@@ -17,7 +17,7 @@ def test_structure_from_nodes_and_edges():
     st = build_structure(NODES, EDGES)
     zones = {z["name"]: z for z in st["zones"]}
     assert [a["name"] for a in zones["Zone A"]["areas"]] == ["Area 1", "Area 2", "Big Id Area"]        # a district contributes its areas, in edge order
-    assert zones["Zone A"]["areas"][0] == {"id": "30", "name": "Area 1", "wards": ["W1", "W2"]}          # wards in edge position order
+    assert zones["Zone A"]["areas"][0] == {"id": "30", "name": "Area 1", "wards": ["W1", "W2"], "wardIds": ["101", "102"]}          # wards in edge position order
     assert [a["name"] for a in zones["Zone B"]["areas"]] == ["Area 4"]                                    # no units (has_units false / no unit children): left out
     assert zones["Zone A"]["areas"][2]["id"] == "590000000000000001"                                      # int8 ids are strings
     assert [(k["name"], k["wards"]) for k in st["stakes"]] == [("Stake X", ["W1", "W2", "W3"]), ("Stake Y", ["W9"])]

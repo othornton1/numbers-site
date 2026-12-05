@@ -16,10 +16,12 @@ CREATE TABLE IF NOT EXISTS overlay (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, zone_id TEXT, entry_date TEXT, data TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS overlay_date ON overlay(entry_date);
 CREATE INDEX IF NOT EXISTS overlay_zone_date ON overlay(zone_id, entry_date);
+CREATE TABLE IF NOT EXISTS placement (
+  id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
 """
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def _now() -> str:
@@ -107,6 +109,33 @@ class Store:
         with self._conn() as c:
             return [(r[0], json.loads(r[1])) for r in c.execute(
                 "SELECT id, data FROM overlay WHERE kind='manual' AND zone_id=? AND entry_date BETWEEN ? AND ?", (zone_id, frm, to))]
+
+    def manual_between(self, frm: str, to: str) -> list[tuple[str, dict]]:
+        """Every manual entry in the date range, whatever zone it was created in (zones move; the service re-places them)."""
+        with self._conn() as c:
+            return [(i, json.loads(d)) for i, d in c.execute("SELECT id, data FROM overlay WHERE kind='manual' AND entry_date BETWEEN ? AND ?", (frm, to))]
+
+    # ---- placements: the last known area/ward ids and names of every entry, so history follows reorganisations ----
+    def placements(self, ids: list[str]) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        with self._conn() as c:
+            for i in range(0, len(ids), 500):
+                chunk = ids[i:i + 500]
+                for id_, data in c.execute(f"SELECT id, data FROM placement WHERE id IN ({','.join('?' * len(chunk))})", chunk):
+                    out[id_] = json.loads(data)
+        return out
+
+    def put_placements(self, rows: dict[str, dict]) -> None:
+        if not rows:
+            return
+        with self._conn() as c:
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                c.executemany("INSERT INTO placement(id,data,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at",
+                              [(i, json.dumps(r), _now()) for i, r in rows.items()])
+                c.execute("COMMIT")
+            except BaseException:
+                c.execute("ROLLBACK"); raise
 
     def count(self) -> int:
         with self._conn() as c:

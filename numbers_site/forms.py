@@ -54,12 +54,18 @@ def _index(structure: dict) -> dict:
     if ix:
         return ix
     zones, areas, wards, ward_areas, stake_of = {}, {}, {}, {}, {}
+    area_by_id, ward_name_by_id, ward_id_by_key, ward_areas_by_id, zone_by_id = {}, {}, {}, {}, {}
     for z in structure["zones"]:
+        zone_by_id[str(z["id"])] = z
         for k in (z["name"], z["id"]):
             zones.setdefault(norm(k), z)
         for a in z["areas"]:
             for k in (a["name"], a.get("id")):
                 if k: areas.setdefault(norm(k), (z, a))
+            if a.get("id"):
+                area_by_id[str(a["id"])] = (z, a)
+            for wid in a.get("wardIds") or []:
+                ward_areas_by_id.setdefault(str(wid), []).append((z, a))
             for w in a["wards"]:
                 wards.setdefault(norm(w), w); ward_areas.setdefault(norm(w), []).append((z, a))
     for k in structure.get("stakes", []):
@@ -67,8 +73,21 @@ def _index(structure: dict) -> dict:
             wards.setdefault(norm(w), w); stake_of.setdefault(norm(w), k["name"])
     for i, name in (structure.get("wardIds") or {}).items():
         wards.setdefault(norm(i), name); wards.setdefault(norm(name), name)
-    ix = structure["_idx"] = {"zones": zones, "areas": areas, "wards": wards, "wardAreas": ward_areas, "stakeOf": stake_of}
+        ward_name_by_id[str(i)] = name; ward_id_by_key.setdefault(norm(name), str(i))
+    al = structure.get("aliases") or {}
+    ix = structure["_idx"] = {"zones": zones, "areas": areas, "wards": wards, "wardAreas": ward_areas, "stakeOf": stake_of,
+                              "areaById": area_by_id, "wardNameById": ward_name_by_id, "wardIdByKey": ward_id_by_key,
+                              "wardAreasById": ward_areas_by_id, "zoneById": zone_by_id,
+                              "wardAlias": {norm(o): n for o, n in (al.get("wards") or {}).items()},
+                              "areaAlias": {norm(o): n for o, n in (al.get("areas") or {}).items()}}
     return ix
+
+
+def _lookup(table: dict, alias: dict, text: str):
+    k = norm(text)
+    if not k:
+        return None
+    return table.get(k) or table.get(norm(alias.get(k, "")))
 
 
 def locate(structure: dict, parsed: dict) -> dict:
@@ -79,9 +98,9 @@ def locate(structure: dict, parsed: dict) -> dict:
     Returns zone, areaDef (either may be None), the ward name, and `problems` (codes for /api/debug/unmatched)."""
     ix, problems = _index(structure), []
     ward_txt, area_txt = parsed["ward"], parsed["area"]
-    ward = ix["wards"].get(norm(ward_txt)) if norm(ward_txt) else None
+    ward = _lookup(ix["wards"], ix["wardAlias"], ward_txt)            # an old (renamed) name works through the aliases file
     zone = area_def = None
-    hit = ix["areas"].get(norm(area_txt)) if norm(area_txt) else None
+    hit = _lookup(ix["areas"], ix["areaAlias"], area_txt)
     if hit:
         zone, area_def = hit
         if ward and not any(norm(w) == norm(ward) for w in area_def["wards"]):
@@ -121,6 +140,7 @@ def payload_to_entry(payload: dict, structure: dict, submitted_at, tz: str, mapp
         "zoneId": zone["id"] if zone else "", "zoneName": zone["name"] if zone else p["zoneName"],
         "stake": _index(structure)["stakeOf"].get(norm(ward), ""),
         "area": area, "ward": ward, "date": date,
+        "areaId": (area_def or {}).get("id", ""), "wardId": _index(structure)["wardIdByKey"].get(norm(ward), ""),
         "metrics": p["metrics"], "notes": "", "rawSubmittedAt": iso_utc(when),
         "original": {"area": area, "ward": ward, "date": date, "metrics": copy.deepcopy(p["metrics"])},
     }

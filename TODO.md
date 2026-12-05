@@ -16,7 +16,7 @@
 - [x] Edits/submissions/audit in SQLite (WAL, atomic updates); signed session cookies, CSRF origin check, security headers
 - [x] Server-side validation on submit = Python port of the browser rules, locked together by golden fixtures generated from the JS
 - [x] Template logins (development): master (all zones) + one per zone; optional private users file
-- [x] Cloudflare Access sign-in: token verified (signature/audience/issuer/expiry), zone leaders and admins looked up in the organisation database, cached briefly; Access-denied page; walkthrough in docs/CLOUDFLARE.md
+- [x] Gateway sign-in scaffold: signed hand-off token (missionary id + zone scope) verified, session cookie, zones matched against the organisation graph; docs/AUTH.md
 - [x] Zones, areas, stakes and wards from the org_node/org_edge graph (no manual zone/stake mapping: the zone follows from the ward/area the form names); editable form-question mapping (TOML); /api/debug/form shows what the form really contains
 - [x] Debug endpoints, debug badge in the portal, pytest suite (API, config, store, parity, Postgres), systemd + nginx examples
 
@@ -28,8 +28,9 @@
 - [ ] Show original form values next to edited ones; per-entry change history
 
 ## Next: auth
-- [ ] Check with a real Cloudflare Access application (everything so far is tested with locally signed tokens)
-- [ ] Decide whether released/inactive missionaries stay in the missionaries table; if so add an "active" filter so they cannot sign in
+- [ ] Finish the hand-off with the real sign-in service: confirm token format (algorithm, claims, lifetime), login/return URLs, logout, whether admins come from a claim
+- [ ] Revocation: a hand-off session lasts GATEWAY_SESSION_SECONDS; decide if it needs a shorter life or a re-check against the sign-in service
+- [ ] Optional single-use tokens (jti) so a leaked callback link cannot be replayed
 - [ ] SSO sign-in (OIDC) replacing the template logins; confirm how to register the app with the provider
 - [ ] Map verified emails to zones from a private file; deny by default; session cookies (httpOnly, secure, sameSite) + CSRF protection
 - [ ] Require a reason when unlocking; limit who may unlock; show who changed what in the portal

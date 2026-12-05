@@ -11,7 +11,10 @@ window.NS = window.NS || {};
       headers: body ? { 'Content-Type': 'application/json' } : {},
       body: body ? JSON.stringify(body) : undefined
     });
-    if (r.status === 401 && !opts.noRedirect) { location.href = NS.config.loginUrl + '?next=' + encodeURIComponent(location.pathname); throw new Error('Not signed in'); }
+    if (r.status === 401 && !opts.noRedirect) {      // the gateway sign-in service's address comes with the 401 (loginUrl); otherwise our own login page
+      let to = ''; try { to = (await r.json()).loginUrl || ''; } catch (e) {}
+      location.href = to || (NS.config.loginUrl + '?next=' + encodeURIComponent(location.pathname)); throw new Error('Not signed in');
+    }
     if (!r.ok) { const t = await r.text(); let m = t; try { const j = JSON.parse(t); m = j.error + (j.details ? ': ' + j.details.slice(0, 5).join('; ') : ''); } catch (e) {} throw new Error(m || r.statusText); }
     return r.status === 204 ? null : r.json();
   }
@@ -19,7 +22,7 @@ window.NS = window.NS || {};
     getSession: () => http('GET', '/session', null, { noRedirect: true }).catch(() => null),
     listLoginUsers: () => http('GET', '/auth/users'),
     login: email => http('POST', '/auth/login', { email }),
-    logout: async () => (NS.server?.authMode === 'cloudflare' ? { redirect: '/cdn-cgi/access/logout' } : http('POST', '/auth/logout')),   // Cloudflare owns the login session
+    logout: () => http('POST', '/auth/logout'),                  // gateway mode answers with { redirect } when the sign-in service has a sign-out address
     sessionStatus: async () => { const r = await fetch(NS.config.apiBase + '/session', { credentials: 'include' }); let body = {}; try { body = await r.json(); } catch (e) {} return { status: r.status, body }; },
     getConfig: () => http('GET', '/config'),
     getStructure: () => http('GET', '/structure'),

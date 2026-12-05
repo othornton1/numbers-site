@@ -1,0 +1,17 @@
+# ---------------------------------------------------------------------------------------------------------------
+# RENAMED WARDS AND AREAS
+#
+# The organisation database knows a ward or area by its id, so renaming it there is safe for everything inside this app. But the
+# Google Form still shows the old name until someone edits its dropdowns, and people keep picking the old name for a while.
+# List old names here so those submissions still find the right ward/area.
+#
+# Copy this file to data/private/aliases.toml and set ALIASES_FILE=data/private/aliases.toml in .env. Restart after editing.
+# The right-hand side is the CURRENT name (or its node id). /api/debug/unmatched shows names that nothing matched (unknownWards,
+# unknownAreas, unplaced), and /api/debug/mapping reports an alias that points at nothing. You can delete a line once the form is updated.
+# ---------------------------------------------------------------------------------------------------------------
+
+[wards]
+# "Old Ward Name" = "Current Ward Name"
+
+[areas]
+# "Old Area Name" = "Current Area Name"

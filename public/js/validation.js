@@ -10,6 +10,11 @@ NS.validation = (() => {
   // How the calculated monthly figure is derived.
   //  - normal stats: sum of the same ward's submitted weeks earlier this month + this week
   //  - snapshot stats (OD = on date): the value at the end of the period, i.e. this week's value. No addition.
+  // the same team/ward? By id when both have ids (survives renames), else by names
+  function samePlace(h, e) {
+    if (h.wardId && e.wardId && h.areaId && e.areaId) return h.wardId === e.wardId && h.areaId === e.areaId;
+    return h.area === e.area && h.ward === e.ward;
+  }
   function breakdown(entry, history, key) {
     const m = NS.config.metrics.find(x => x.key === key);
     const cell = entry.metrics[key];
@@ -17,7 +22,7 @@ NS.validation = (() => {
     let parts = [];
     if (U().isDate(entry.date)) {
       const mk = U().monthKey(entry.date), ws = U().weekStart(entry.date);
-      parts = history.filter(h => h.area === entry.area && h.ward === entry.ward && U().monthKey(h.date) === mk && h.date < ws && h.id !== entry.id)
+      parts = history.filter(h => samePlace(h, entry) && U().monthKey(h.date) === mk && h.date < ws && h.id !== entry.id)
         .sort((a, b) => a.date.localeCompare(b.date))
         .map(h => ({ date: h.date, wa: val(h.metrics[key]?.wa), wg: val(h.metrics[key]?.wg) }));
     }
@@ -69,5 +74,5 @@ NS.validation = (() => {
     }
     return out;
   }
-  return { validate, computedMonthly, breakdown };
+  return { validate, computedMonthly, breakdown, samePlace };
 })();

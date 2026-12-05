@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import logging
 import secrets
 from datetime import datetime, timezone
 
@@ -11,13 +12,16 @@ from anyio import to_thread
 from . import validation
 from .config import Settings
 from .errors import ServiceError
-from .forms import METRICS, locate, parse, payload_to_entry
+from .forms import METRICS, _index, locate, norm, parse, payload_to_entry
 from .mapping import FormMapping
-from .util import norm
+from .placement import KEYS as PLACE_KEYS, follow, placement_of
 from .sources import Source
 from .store import Store
 from .structure import StructureProvider
 from .util import add_days, is_date, today_local, week_start
+
+
+log = logging.getLogger("numbers.service")
 
 
 def _clip(v, n) -> str:
@@ -28,6 +32,7 @@ class Service:
     def __init__(self, s: Settings, source: Source, store: Store, structure: StructureProvider, mapping: FormMapping):
         self.s, self.source, self.store, self.structure, self.mapping = s, source, store, structure, mapping
         self._ready, self._lock = False, asyncio.Lock()
+        structure.before_swap = self.sweep
 
     async def ensure_ready(self) -> None:
         """Idempotent start-up (opens the DB pool, seeds fake history). Called by the app's lifespan and, because a host app
@@ -40,6 +45,10 @@ class Service:
             await self.source.open()
             if self.s.data_source == "fake" and await self._db(self.store.count) == 0:
                 await self.seed_fake_history()
+            try:
+                await self.sweep()
+            except Exception:
+                log.exception("recording placements at start-up failed (they are also recorded as entries are viewed)")
             self._ready = True
 
     async def shutdown(self) -> None:
@@ -51,6 +60,51 @@ class Service:
     # ---- helpers -----------------------------------------------------------------------------
     async def _base(self, row: dict) -> dict:
         return payload_to_entry(row["payload"], await self.structure.get(), row["submittedAt"], self.s.time_zone, self.mapping)
+
+    def _finish(self, e: dict, ov: dict | None, led: dict | None, structure: dict):
+        """Place an entry in the CURRENT structure by following the ids of its area and ward (see placement.py), whether it is pending
+        or already submitted: a reorganisation moves the whole history. Returns (entry, placement-to-remember or None)."""
+        saved = (ov or {}).get("entry") if (ov and ov.get("manual")) else (ov or {}).get("fields")      # what the zone leader saved, if anything
+        if saved and ("areaId" in saved or "wardId" in saved):
+            src = e                                                          # they chose the location themself and we recorded its ids
+        elif led and saved:                                                  # saved without ids (older data): keep their names, borrow the ids
+            src = {**e, **{k: led[k] for k in ("areaId", "wardId", "zoneId", "zoneName") if led.get(k)}}
+        elif led:
+            src = {**e, **{k: v for k, v in led.items() if v}}
+        else:
+            src = e
+        if led:                                                               # a removed area/ward leaves the entry with its last known zone
+            src = {**src, **{k: led[k] for k in ("zoneId", "zoneName", "stake") if not src.get(k) and led.get(k)}}
+        placed = follow(src, structure)
+        new = placement_of(placed)
+        return {**e, **placed}, (new if (new != (led or {}) and any(new[k] for k in ("zoneId", "areaId", "wardId"))) else None)
+
+    async def sweep(self, structure: dict | None = None) -> None:
+        """Record where every recent submission sits in the organisation graph. Runs at start-up and, with the OLD structure, just before
+        a changed structure is adopted, so entries submitted under an old name still find their ward/area afterwards."""
+        structure = structure or await self.structure.get()
+        rows = await self.source.recent(self.s.ledger_days, 50000)
+        ents = {}
+        for r in rows:
+            e = payload_to_entry(r["payload"], structure, r["submittedAt"], self.s.time_zone, self.mapping)
+            if e["areaId"] or e["wardId"]:
+                ents[e["id"]] = e
+        have = await self._db(self.store.placements, list(ents))
+        fresh = {i: placement_of(e) for i, e in ents.items() if i not in have}
+        await self._db(self.store.put_placements, fresh)
+        if fresh:
+            log.info("recorded the placement of %d submissions", len(fresh))
+
+    def _with_ids(self, f: dict, structure: dict, current: dict | None = None) -> dict:
+        """Remember the ids of the area/ward the user picked (looked up by name now) so later reorganisations keep following them."""
+        ix = _index(structure)
+        a = ix["areas"].get(norm(f["area"])) if norm(f["area"]) else None
+        w = ix["wards"].get(norm(f["ward"])) if norm(f["ward"]) else None
+        area_id, ward_id = (a[1].get("id", "") if a else ""), (ix["wardIdByKey"].get(norm(w), "") if w else "")
+        if current:                                   # an unchanged name that the database no longer knows (a removed ward) keeps its id
+            if not area_id and norm(f["area"]) == norm(current.get("area")): area_id = current.get("areaId", "")
+            if not ward_id and norm(f["ward"]) == norm(current.get("ward")): ward_id = current.get("wardId", "")
+        return {**f, "areaId": area_id, "wardId": ward_id}
 
     @staticmethod
     def clean_fields(inp: dict) -> dict:
@@ -84,34 +138,50 @@ class Service:
         if moved:
             for r in await self.source.by_response_ids(moved):
                 e = await self._base(r); found[e["id"]] = e
+        manual = [(i, ov) for i, ov in await self._db(self.store.manual_between, frm, to) if not ov.get("deleted")]
         ovs = await self._db(self.store.get_many, list(found))
-        out = []
+        led = await self._db(self.store.placements, list(found) + [i for i, _ in manual])
+        structure, out, remember = await self.structure.get(), [], {}
         for id_, base in found.items():
             ov = ovs.get(id_)
             if ov and ov.get("deleted"):
                 continue
-            e = self.merge(base, ov)
+            e, new = self._finish(self.merge(base, ov), ov, led.get(id_), structure)
+            if new: remember[id_] = new
             if e["zoneId"] == zone_id and frm <= e["date"] <= to:
                 out.append(e)
-        for id_, ov in await self._db(self.store.manual_in, zone_id, frm, to):
-            if not ov.get("deleted"):
-                out.append(self.merge(None, ov, id_))
+        for id_, ov in manual:
+            e, new = self._finish(self.merge(None, ov, id_), ov, led.get(id_), structure)
+            if new: remember[id_] = new
+            if e["zoneId"] == zone_id:
+                out.append(e)
+        await self._db(self.store.put_placements, remember)
         return out
 
     async def get(self, id_: str) -> dict | None:
         ov = await self._db(self.store.get, id_)
-        if ov and ov.get("manual"):
-            return None if ov.get("deleted") else self.merge(None, ov, id_)
         if ov and ov.get("deleted"):
             return None
-        rows = await self.source.by_response_ids([id_])
-        return self.merge(await self._base(rows[0]), ov) if rows else None
+        if ov and ov.get("manual"):
+            e = self.merge(None, ov, id_)
+        else:
+            rows = await self.source.by_response_ids([id_])
+            if not rows:
+                return None
+            e = self.merge(await self._base(rows[0]), ov)
+        led = (await self._db(self.store.placements, [id_])).get(id_)
+        e, new = self._finish(e, ov, led, await self.structure.get())
+        if new:
+            await self._db(self.store.put_placements, {id_: new})
+        return e
 
     # ---- writes ------------------------------------------------------------------------------
     async def create(self, user: dict, zone_id: str, inp: dict) -> dict:
         self.assert_zone(user, zone_id)
         id_ = "m-" + secrets.token_hex(6)
-        entry = {"id": id_, "zoneId": zone_id, "source": "manual", "responseId": "", **self.clean_fields(inp)}
+        structure = await self.structure.get()
+        zname = next((z["name"] for z in structure["zones"] if z["id"] == zone_id), "")
+        entry = {"id": id_, "zoneId": zone_id, "zoneName": zname, "source": "manual", "responseId": "", **self._with_ids(self.clean_fields(inp), structure)}
         await self._db(self.store.patch, id_, {"manual": True, "status": "pending", "entry": entry})
         await self._db(self.store.audit, user["email"], "create", id=id_)
         return await self.get(id_)
@@ -126,8 +196,8 @@ class Service:
         return cur
 
     async def save(self, user: dict, id_: str, inp: dict) -> dict:
-        await self._editable(user, id_)
-        f, ov = self.clean_fields(inp), await self._db(self.store.get, id_)
+        cur = await self._editable(user, id_)
+        f, ov = self._with_ids(self.clean_fields(inp), await self.structure.get(), cur), await self._db(self.store.get, id_)
         if ov and ov.get("manual"):
             await self._db(self.store.patch, id_, {"entry": {**ov["entry"], **f}})
         else:
@@ -196,6 +266,7 @@ class Service:
                     if not area:
                         continue
                     f = {"area": e["area"], "ward": e["ward"] or area["wards"][0], "date": e["date"], "notes": "", "metrics": copy.deepcopy(e["metrics"])}
+                    f = self._with_ids(f, structure)
                     tmp = {**e, **f}
                     for m in METRICS:
                         b = validation.breakdown(tmp, hist, m["key"]); f["metrics"][m["key"]]["ma"] = str(b["ma"]); f["metrics"][m["key"]]["mg"] = str(b["mg"])
@@ -206,19 +277,27 @@ class Service:
         """Submissions the structure cannot place, grouped by what to fix. Each value is how many submissions had it."""
         structure = await self.structure.get()
         out = {"unknownWards": {}, "unknownAreas": {}, "wardNotInArea": {}, "ambiguousWardNoArea": {}, "noZone": {}}
+        unplaced = []
         names = {"unknown_ward": "unknownWards", "unknown_area": "unknownAreas", "ward_not_in_area": "wardNotInArea", "ambiguous_ward": "ambiguousWardNoArea"}
         rows = await self.source.recent(days, 2000)
+        led = await self._db(self.store.placements, [r["payload"].get("response_id", "") for r in rows])
         for r in rows:
             p = parse(r["payload"], self.mapping)
+            l = led.get(r["payload"].get("response_id", "")) or {}
+            if l.get("wardId") or (l.get("areaId") and not p["ward"]):
+                continue                                  # placed by id (e.g. submitted under a name that was later renamed): nothing to fix
             loc = locate(structure, p)
             for code in loc["problems"]:
                 if code == "no_zone":
                     key = f'ward "{p["ward"] or "(blank)"}", area "{p["area"] or "(blank)"}"'; out["noZone"][key] = out["noZone"].get(key, 0) + 1
+                    if len(unplaced) < 100:      # nobody can see these in the portal until the name is fixed or aliased
+                        unplaced.append({"responseId": r["payload"].get("response_id", ""), "submittedAt": r["payload"].get("submitted_at", ""),
+                                         "ward": p["ward"], "area": p["area"]})
                 else:
                     key = {"unknown_ward": p["ward"], "unknown_area": p["area"], "ward_not_in_area": f'{p["area"]} / {p["ward"]}',
                            "ambiguous_ward": p["ward"]}[code] or "(blank)"
                     bucket = out[names[code]]; bucket[key] = bucket.get(key, 0) + 1
-        return {"submissionsChecked": len(rows), **out, "structureIssues": structure.get("issues", [])}
+        return {"submissionsChecked": len(rows), **out, "unplaced": unplaced, "structureIssues": structure.get("issues", [])}
 
     async def form_report(self, days: int = 60) -> dict:
         """What the form actually contains: every question title/id seen in recent submissions, which part of the mapping

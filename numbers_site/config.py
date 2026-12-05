@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     week_starts_on: int = 1                   # 0 = Sunday, 1 = Monday
 
     # auth
-    auth_mode: str = "debug"                  # debug (template logins) | cloudflare (Cloudflare Access + org database)
+    auth_mode: str = "debug"                  # debug (template logins) | gateway (signed token from the zone-leader authentication service)
     debug_autologin: str = ""
     users_file: str = ""
     secret_key: str = ""                      # signs the session cookie (required with multiple workers)
@@ -47,21 +47,33 @@ class Settings(BaseSettings):
     allowed_origins: str = ""                 # extra origins allowed to POST (comma separated); same-origin always allowed
     allow_debug_auth_on_network: bool = False
 
-    # cloudflare access (AUTH_MODE=cloudflare)
-    cf_access_team_domain: str = ""           # e.g. yourteam.cloudflareaccess.com
-    cf_access_aud: str = ""                   # Application Audience (AUD) tag(s) of the Access application, comma separated
-    cf_access_dev_jwks_file: str = ""         # DEBUG ONLY: read signing keys from this local JWKS file instead of Cloudflare
-    access_cache_seconds: int = 60            # how long an email's permissions are cached (also how fast revocations apply)
-    org_schema: str = "mission_organization"  # the missionaries table (zone leaders / admins are looked up here)
-    org_missionaries_table: str = "missionaries"
-    org_email_column: str = "email_address"
-    org_leadership_column: str = "leadership"
-    org_area_column: str = "area_id"          # matches org_node.id (admins are listed by it)
-    zl_role_ids: str = "2"                    # role ids (in the leadership JSON) that make someone a zone leader
-    admin_area_ids: str = ""                  # missionaries in one of these areas are admins (all zones)
+    # gateway sign-in (AUTH_MODE=gateway). Cloudflare Access protects the hostname; a separate service checks that the person is a zone
+    # leader and which zone they lead, then sends them here with a signed token. See docs/AUTH.md: everything below is meant to be edited.
+    gateway_login_url: str = ""               # where browsers without a session are sent (that other service)
+    gateway_return_param: str = "return_to"   # query parameter that tells it where to send people back (our /api/auth/callback). "" = do not add
+    gateway_public_url: str = ""              # our public address, used to build that callback (default: the address of the request)
+    gateway_logout_url: str = ""              # where to go after signing out ("" = our login page)
+    gateway_landing: str = "/portal/"         # where people land after a successful hand-off
+    gateway_token_param: str = "token"        # the query parameter the token arrives in, on /api/auth/callback
+    gateway_token_header: str = ""            # ALSO accept a token on every request in this header (e.g. Authorization, X-Gateway-Token). "" = off
+    gateway_algorithms: str = "HS256"         # HS256 (shared secret) | RS256 / ES256 ... (public key file)
+    gateway_secret: str = ""                  # shared secret for HS256/384/512
+    gateway_public_key_file: str = ""         # PEM public key (or certificate) for RS*/ES*/PS*
+    gateway_issuer: str = ""                  # "" = not checked
+    gateway_audience: str = ""                # "" = not checked
+    gateway_leeway: int = 30                  # seconds of clock difference tolerated
+    gateway_claim_id: str = "sub"             # the missionary's id
+    gateway_claim_scope: str = "scope"        # the zone(s) they lead: node ids, as a string/number, a comma or space separated string, or a list
+    gateway_claim_email: str = "email"        # optional
+    gateway_claim_name: str = "name"          # optional
+    gateway_claim_admin: str = "admin"        # optional: true = sees every zone
+    gateway_admin_ids: str = ""               # missionary ids that are admins whatever the token says (comma separated)
+    gateway_session_seconds: int = 28800      # how long a hand-off keeps someone signed in
 
     # where information comes from in the form (see data/form_mapping.example.toml)
     form_mapping_file: str = ""
+    ledger_days: int = 400                    # how far back submissions are recorded against the org graph (so history follows reorganisations)
+    aliases_file: str = ""                    # old name -> current name for renamed wards/areas (see data/aliases.example.toml)
 
     # the organisation graph: one row per zone/district/area/stake/ward in the node table, parent -> child links in the edge table
     org_graph_schema: str = "public"
@@ -111,24 +123,20 @@ class Settings(BaseSettings):
         return str(_path(self.store_path))
 
     @property
+    def aliases_path(self) -> Path | None:
+        return _path(self.aliases_file)
+
+    @property
     def form_mapping_path(self) -> Path | None:
         return _path(self.form_mapping_file)
 
     @property
-    def cf_audiences(self) -> list[str]:
-        return [a.strip() for a in self.cf_access_aud.split(",") if a.strip()]
+    def gateway_admins(self) -> set[str]:
+        return {a.strip() for a in self.gateway_admin_ids.split(",") if a.strip()}
 
     @property
-    def zl_roles(self) -> set[str]:
-        return {r.strip() for r in self.zl_role_ids.split(",") if r.strip()}
-
-    @property
-    def admin_areas(self) -> set[str]:
-        return {a.strip() for a in self.admin_area_ids.split(",") if a.strip()}
-
-    @property
-    def cf_team_host(self) -> str:
-        return self.cf_access_team_domain.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+    def gateway_algs(self) -> list[str]:
+        return [a.strip() for a in self.gateway_algorithms.split(",") if a.strip()]
 
     @property
     def origins(self) -> set[str]:
@@ -136,21 +144,24 @@ class Settings(BaseSettings):
 
     def problems(self) -> list[str]:
         p: list[str] = []
-        if self.auth_mode not in ("debug", "cloudflare"):
-            p.append(f"AUTH_MODE={self.auth_mode} is not supported (use 'debug' or 'cloudflare').")
-        if self.auth_mode == "cloudflare":
-            if not self.cf_team_host.endswith(".cloudflareaccess.com"):
-                p.append("CF_ACCESS_TEAM_DOMAIN must look like yourteam.cloudflareaccess.com.")
-            if not self.cf_audiences:
-                p.append("CF_ACCESS_AUD (the Access application's AUD tag) is required when AUTH_MODE=cloudflare.")
-            if self.data_source == "fake" and not self.debug:
-                p.append("AUTH_MODE=cloudflare with DATA_SOURCE=fake is a development setup and needs DEBUG=1.")
-            if self.cf_access_dev_jwks_file and not self.debug:
-                p.append("CF_ACCESS_DEV_JWKS_FILE only works with DEBUG=1 (it replaces Cloudflare's signing keys).")
-            for name in ("org_schema", "org_missionaries_table", "org_email_column", "org_leadership_column", "org_area_column"):
-                v = getattr(self, name)
-                if v and not _IDENT.match(v):
-                    p.append(f"{name.upper()} must be a plain SQL identifier (letters, digits, underscore).")
+        if self.auth_mode not in ("debug", "gateway"):
+            p.append(f"AUTH_MODE={self.auth_mode} is not supported (use 'debug' or 'gateway').")
+        if self.auth_mode == "gateway":
+            algs = self.gateway_algs
+            if not algs:
+                p.append("GATEWAY_ALGORITHMS needs at least one algorithm (e.g. HS256).")
+            if any(a.lower() == "none" for a in algs):
+                p.append("GATEWAY_ALGORITHMS must not contain 'none'.")
+            if any(a.upper().startswith("HS") for a in algs) and len(self.gateway_secret) < 32:
+                p.append("GATEWAY_SECRET (at least 32 characters) is required for HS256/HS384/HS512 tokens.")
+            if any(not a.upper().startswith("HS") for a in algs) and not self.gateway_public_key_file:
+                p.append("GATEWAY_PUBLIC_KEY_FILE is required for RS*/ES*/PS* tokens.")
+            if not self.secret_key:
+                p.append("SECRET_KEY is required with AUTH_MODE=gateway (it signs the session cookie created after the hand-off).")
+            if not self.debug and not self.session_https_only:
+                p.append("SESSION_HTTPS_ONLY=1 is required with AUTH_MODE=gateway unless DEBUG=1.")
+            if not self.gateway_landing.startswith("/") or self.gateway_landing.startswith("//"):
+                p.append("GATEWAY_LANDING must be a path on this site, like /portal/.")
         if self.data_source not in ("fake", "postgres"):
             p.append("DATA_SOURCE must be 'fake' or 'postgres'.")
         if self.data_source == "postgres":

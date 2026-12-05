@@ -26,9 +26,7 @@ CREATE ROLE numbers_ro LOGIN PASSWORD '<strong password>';
 GRANT CONNECT ON DATABASE <database> TO numbers_ro;
 GRANT USAGE ON SCHEMA <schema> TO numbers_ro;
 GRANT SELECT ON <schema>.<table> TO numbers_ro;
--- cloudflare mode and stakes/wards also read these (same or another schema):
-GRANT USAGE ON SCHEMA <org_schema> TO numbers_ro;
-GRANT SELECT ON mission_organization.missionaries TO numbers_ro;
+-- zones, areas, stakes and wards are read from the organisation graph:
 GRANT USAGE ON SCHEMA public TO numbers_ro;
 GRANT SELECT ON public.org_node, public.org_edge TO numbers_ro;
 ```
