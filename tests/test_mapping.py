@@ -17,12 +17,16 @@ def payload(**answers):
 
 def test_defaults_and_overrides_by_title_and_id():
     d = default_mapping()
-    p = payload(a=("Pick your current Ward or Branch", "W"), b=("pick  your current   teaching area ", "A"), c=("New People Being Taught", "2/5"))
-    r = forms.parse(p, d); assert (r["ward"], r["area"], r["metrics"]["NPBT"]["wa"], r["metrics"]["NPBT"]["wg"]) == ("W", "A", "2", "5")
-    m = parse_mapping({"questions": {"ward": {"title": "Which ward?"}, "area": {"id": 77}}, "metrics": {"NPBT": {"titles": ["x", "New folks"]}}}, d)
-    p2 = payload(a=("Which ward?", "W2"), c=("New folks", "9/9"))
+    p = payload(a=("Pick your Ward / Branch", "W"), b=("pick  your current   teaching area ", "A"), c=("NPBT Weekly", "2/5"), d=("NPBT Monthly", "7/20"), e=("Which stake?", "S"))
+    p["email"] = " Me@Example.invalid "
+    r = forms.parse(p, d); assert (r["ward"], r["area"], r["stake"], r["email"]) == ("W", "A", "S", "Me@Example.invalid")
+    assert r["metrics"]["NPBT"] == {"wa": "2", "wg": "5", "ma": "7", "mg": "20"}
+    m = parse_mapping({"questions": {"ward": {"title": "Which ward?"}, "area": {"id": 77}}, "metrics": {"NPBT": {"weekly": "New folks", "monthly": { "titles": ["Folks, monthly"] }}}}, d)
+    p2 = payload(a=("Which ward?", "W2"), c=("New folks", "9/9"), d=("Folks, monthly", "10/11"))
     p2["answers"]["77"] = {"title": "whatever the title is", "value": "A2"}
-    r2 = forms.parse(p2, m); assert (r2["ward"], r2["area"], r2["metrics"]["NPBT"]["wa"]) == ("W2", "A2", "9")
+    r2 = forms.parse(p2, m); assert (r2["ward"], r2["area"], r2["metrics"]["NPBT"]) == ("W2", "A2", {"wa": "9", "wg": "9", "ma": "10", "mg": "11"})
+    m3 = parse_mapping({"metrics": {"NPBT": "Only weekly"}}, d)                                   # a plain title means the weekly question
+    assert forms.parse(payload(a=("Only weekly", "1/2"), b=("NPBT Monthly", "3/4")), m3)["metrics"]["NPBT"] == {"wa": "1", "wg": "2", "ma": "3", "mg": "4"}
 
 
 def test_when_several_questions_match_the_last_non_empty_answer_wins():
@@ -37,8 +41,9 @@ def test_mapping_errors_are_clear_and_old_settings_only_warn():
                       ({"metrics": {"XYZ": {"title": "x"}}}, "unknown metric"), ({"questions": {"ward": {"titel": "x"}}}, "unknown key"),
                       ({"questions": {"ward": {}, "area": {}}}, "ward or an area")]:
         with pytest.raises(MappingError, match=text): parse_mapping(raw, d)
-    m = parse_mapping({"report_by": "stake", "zone_stakes": {"Z": ["S"]}, "questions": {"stake": {"title": "x"}}}, d)
-    assert len(m.warnings) == 3 and all("ignored" in w for w in m.warnings)
+    with pytest.raises(MappingError, match="unknown key"): parse_mapping({"metrics": {"NPBT": {"weekly": "a", "daily": "b"}}}, d)
+    m = parse_mapping({"report_by": "stake", "zone_stakes": {"Z": ["S"]}}, d)
+    assert len(m.warnings) == 2 and all("ignored" in w for w in m.warnings)
 
 
 def test_toml_file(tmp_path):
@@ -77,8 +82,18 @@ def test_ward_and_area_decide_the_zone():
 
 
 def test_entry_gets_stake_from_the_ward():
-    e = forms.payload_to_entry(payload(w=("Pick your current Ward or Branch", "w1")), STRUCTURE, None, TZ)
+    e = forms.payload_to_entry(payload(w=("Pick your Ward / Branch", "w1")), STRUCTURE, None, TZ)
     assert (e["zoneId"], e["zoneName"], e["area"], e["ward"], e["stake"]) == ("10", "Zone A", "Area 1", "W1", "Stake X")
+
+
+def test_a_ward_that_was_not_asked_is_assumed_and_the_stake_narrows_several():
+    two = {**{k: v for k, v in STRUCTURE.items() if k != "_idx"}, "stakes": [{"id": "1", "name": "S1", "unitNumber": "", "wards": ["W1", "W2"]}, {"id": "2", "name": "S2", "unitNumber": "", "wards": ["W3", "W4"]}]}
+    one = lambda area, **a: forms.payload_to_entry(payload(a=("Pick your current Teaching Area", area), **a), two, None, TZ)["ward"]
+    assert one("Area 2") == ""                                                         # two wards of different stakes, no stake answer: left for the zone leader
+    assert one("Area 2", s=("Which stake?", "S1")) == "W2" and one("Area 2", s=("Which stake?", " s2 ")) == "W3"     # the stake picks one
+    assert one("Area 1", s=("Which stake?", "S1")) == ""                               # both wards are in that stake: still ambiguous
+    one_ward = {"zones": [{"id": "1", "name": "Z", "areas": [{"name": "Solo", "wards": ["Only"]}]}], "stakes": []}
+    assert forms.payload_to_entry(payload(a=("Pick your current Teaching Area", "Solo")), one_ward, None, TZ)["ward"] == "Only"
 
 
 def test_api_zone_follows_the_ward_and_area_with_no_zone_mapping():
@@ -104,9 +119,9 @@ def test_form_report_lists_questions_and_values(tmp_path):
         login(c, "master@example.invalid")
         r = c.get("/api/debug/form").json()
         titles = {q["title"]: q for q in r["questions"]}
-        assert "metric:NPBT" in titles["New People Being Taught"]["usedFor"] and "question:ward" in titles["Pick your current Ward or Branch"]["usedFor"]
+        assert "metric:NPBT:weekly" in titles["NPBT Weekly"]["usedFor"] and "metric:NPBT:monthly" in titles["NPBT Monthly"]["usedFor"] and "question:ward" in titles["Pick your Ward / Branch"]["usedFor"]
         assert "Service Hours" in titles and titles["Service Hours"]["usedFor"] == []                   # present in the form, not used
-        assert r["valuesSeen"]["ward"]["Demo Ward 1"] > 0 and r["valuesSeen"]["area"]["Demo Area A1"] > 0
+        assert r["valuesSeen"]["ward"]["Demo Ward 2"] > 0 and r["valuesSeen"]["area"]["Demo Area A1"] > 0
     f = tmp_path / "map.toml"; f.write_text('[questions]\nward = { title = "Ward typo" }\n')
     with client(form_mapping_file=str(f)) as c:
         login(c, "master@example.invalid"); assert "question:ward" in c.get("/api/debug/form").json()["configuredButNotFoundInForm"]

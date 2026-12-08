@@ -7,7 +7,7 @@ def test_defaults_are_safe_and_valid():
 
 def test_postgres_requires_its_settings():
     p = " ".join(settings(data_source="postgres").problems())
-    assert "WEEKLY_FORM_ID" in p and "DATABASE_URL" in p and "DB_SCHEMA" in p and "DB_TABLE" in p
+    assert "DATABASE_URL" in p and "DB_SCHEMA" in p and "DB_TABLE" in p
 
 
 def test_refuses_real_data_with_debug_auth_on_network():

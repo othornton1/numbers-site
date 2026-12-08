@@ -79,6 +79,9 @@ def validate(entry: dict, ctx: dict) -> list[dict]:
     if area and ward and any(s.get("id") != entry.get("id") and s.get("area") == area and s.get("ward") == ward for s in siblings):
         add("error", "ward", f"Duplicate entry for {area} / {ward} this week.")
 
+    if entry.get("formEmailCheck") == "mismatch":
+        add("warning", "email", f"Submitted from {_s(entry.get('formEmail'))}, which is not this area's email or a missionary assigned to it.")
+
     for m in METRICS:
         k, label, v = m["key"], m["label"], entry["metrics"][m["key"]]
         for f in _FIELDS:

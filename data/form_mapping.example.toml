@@ -2,30 +2,29 @@
 # WHERE THE INFORMATION COMES FROM IN THE GOOGLE FORM
 #
 # Copy this file to data/private/form_mapping.toml and point FORM_MAPPING_FILE at it in .env. Anything you leave out keeps
-# its built-in default. Restart the app after editing.
+# its built-in default (which already matches the current form), so most of the time you need no file at all. Restart after editing.
 #
-# You only say WHICH QUESTION holds each piece of information. Zones, areas, stakes and wards are not listed here: they come
-# from the organisation database, and the zone is worked out from the ward and area people pick.
+# A question is found by its TITLE exactly as in the form (capitals and extra spaces are ignored), never by its id, because ids change.
+#     ward = "Pick your Ward / Branch"
+# Several titles, or an id if you ever need one:
+#     ward = { titles = ["Pick your Ward / Branch", "Old title"] }        ward = { id = "123456" }
 #
-# A question is written by its TITLE exactly as in the form (capitals and extra spaces are ignored):
-#     ward = "Pick your current Ward or Branch"
-# or by question id, or several of either:
-#     ward = { id = "123456" }        ward = { titles = ["Old title", "New title"], ids = ["123"] }
-#
+# Zones, areas, stakes and wards are not listed here: they come from the organisation database. The zone follows from the area/ward.
 # Not sure what the form calls things?  Sign in as an admin and open /api/debug/form: it lists every question found in recent
 # submissions, which entry below uses it, and the values people chose. /api/debug/unmatched lists what could not be placed.
 # ---------------------------------------------------------------------------------------------------------------
 
 [questions]
-ward = "Pick your current Ward or Branch"        # the form's answer is the ward's name (a ward's id also works)
-area = "Pick your current Teaching Area"         # required when several areas cover the ward; otherwise the ward is enough
-# zone = "Pick your current Zone"                # optional, only used to break a tie when the ward/area do not decide the zone
+area  = "Pick your current Teaching Area"
+ward  = "Pick your Ward / Branch"   # only asked when the area has several wards; when it is missing the portal assumes the area's only ward
+stake = "Which stake?"              # optional: when the ward is missing and the area has several, the stake picks the ward
+# zone = ""                         # optional tie-break only; the current form has no zone question
 
-# Where each number comes from. Each answer looks like "actual/goal", for example "3/6".
+# The weekly and the monthly "actual/goal" answer for each number, for example "3/6".
 [metrics]
-NPBT = { title = "New People Being Taught" }
-"PM@S" = { title = "People Being Taught Who Attend Sacrament Meeting" }
-"RC@S" = { title = "New Members Attending Sacrament Meeting" }
-MPLs = { title = "Lessons with a Member Participating" }
-OD = { title = "People with a Baptismal Date" }
-"B/C" = { title = "People Who Are Baptized and Confirmed" }
+NPBT   = { weekly = "NPBT Weekly",     monthly = "NPBT Monthly" }
+"PM@S" = { weekly = "PMAS Weekly",     monthly = "PMAS Monthly" }
+"RC@S" = { weekly = "RCAS Weekly",     monthly = "RCAS Monthly" }
+MPLs   = { weekly = "MPL Weekly",      monthly = "MPL Monthly" }
+OD     = { weekly = "On-date Weekly",  monthly = "On-date Monthly" }
+"B/C"  = { weekly = "B+C Weekly",      monthly = "B+C Monthly" }

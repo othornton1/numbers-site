@@ -22,7 +22,7 @@ Writes are rejected (403) when the `Origin` header is not the site itself (CSRF)
 ## Entry
 ```json
 { "id":"<response id or m-...>", "zoneId":"demo-zone-a", "area":"Demo Area A2", "ward":"Demo Ward 3", "date":"2026-11-26",
-  "source":"form|manual", "responseId":"...", "status":"pending|submitted", "notes":"", "edited":false,
+  "source":"form|manual", "responseId":"...", "status":"pending|submitted", "notes":"", "edited":false, "formEmail":"who submitted the form", "formEmailCheck":"area|missionary|mismatch|unknown|none", "areaId":"","wardId":"",
   "submittedBy":null, "submittedAt":null,
   "metrics": { "NPBT": {"wa":"6","wg":"6","ma":"21","mg":"24"}, "PM@S": {}, "RC@S": {}, "MPLs": {}, "OD": {}, "B/C": {} },
   "original": { "area":"", "ward":"", "date":"", "metrics":{} } }

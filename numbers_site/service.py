@@ -29,8 +29,8 @@ def _clip(v, n) -> str:
 
 
 class Service:
-    def __init__(self, s: Settings, source: Source, store: Store, structure: StructureProvider, mapping: FormMapping):
-        self.s, self.source, self.store, self.structure, self.mapping = s, source, store, structure, mapping
+    def __init__(self, s: Settings, source: Source, store: Store, structure: StructureProvider, mapping: FormMapping, directory=None):
+        self.s, self.source, self.store, self.structure, self.mapping, self.directory = s, source, store, structure, mapping, directory
         self._ready, self._lock = False, asyncio.Lock()
         structure.before_swap = self.sweep
 
@@ -156,7 +156,14 @@ class Service:
             if e["zoneId"] == zone_id:
                 out.append(e)
         await self._db(self.store.put_placements, remember)
+        for e in out:
+            await self._check_email(e)
         return out
+
+    async def _check_email(self, e: dict) -> None:
+        """Compare the address the form was submitted from with the area's email and its missionaries (see directory.py)."""
+        if e.get("source") == "form" and self.directory is not None:
+            e["formEmailCheck"] = await self.directory.check(e)
 
     async def get(self, id_: str) -> dict | None:
         ov = await self._db(self.store.get, id_)
@@ -173,6 +180,7 @@ class Service:
         e, new = self._finish(e, ov, led, await self.structure.get())
         if new:
             await self._db(self.store.put_placements, {id_: new})
+        await self._check_email(e)
         return e
 
     # ---- writes ------------------------------------------------------------------------------
@@ -303,8 +311,9 @@ class Service:
         """What the form actually contains: every question title/id seen in recent submissions, which part of the mapping
         uses it, and the values given for zone/stake/area/ward questions. Use it to write the mapping file."""
         seen: dict[str, dict] = {}
-        values: dict[str, dict[str, int]] = {r: {} for r in ("ward", "area", "zone")}
-        roles = {**{f"question:{k}": q for k, q in self.mapping.questions.items()}, **{f"metric:{k}": q for k, q in self.mapping.metrics.items()}}
+        values: dict[str, dict[str, int]] = {r: {} for r in ("ward", "area", "stake", "zone")}
+        roles = {**{f"question:{k}": q for k, q in self.mapping.questions.items()}, **{f"metric:{k}:weekly": q for k, q in self.mapping.metrics.items()},
+                 **{f"metric:{k}:monthly": q for k, q in self.mapping.monthly.items()}}
         rows = await self.source.recent(days, 2000)
         for r in rows:
             for qid, a in ((r["payload"].get("answers") or {}).items()):

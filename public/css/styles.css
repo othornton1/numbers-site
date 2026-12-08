@@ -39,14 +39,19 @@ button{font:inherit;color:inherit}
 .nav{height:56px;display:flex;align-items:center;gap:6px;padding:0 20px;background:var(--nav);color:#fff;flex:none}
 .nav .brand{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:500;color:#fff;text-decoration:none;margin-right:22px}
 .nav .brand .ic{width:22px;height:22px;color:#4dd0e1}
+/* the mission mark is one flat shape, so it is used as a mask and simply takes the colour around it (wide: about 2.1 : 1) */
+.logo{display:inline-block;flex:none;background:currentColor;-webkit-mask:url(../img/mission-logo.svg) no-repeat center/contain;mask:url(../img/mission-logo.svg) no-repeat center/contain}
+.nav .brand .logo{width:76px;height:36px;color:#4dd0e1;margin-right:2px}
 .nav a.lnk{color:#b0bec5;text-decoration:none;padding:0 12px;height:56px;display:flex;align-items:center;border-bottom:3px solid transparent;border-top:3px solid transparent}
 .nav a.lnk:hover{color:#fff}.nav a.lnk.on{color:#fff;border-bottom-color:#4dd0e1}
 .nav .grow{flex:1}.nav .u{display:flex;align-items:center;gap:7px;color:#b0bec5;margin-right:12px}
 .nav .btn-so{border-color:#607d8b;color:#eceff1;height:32px}.nav .btn-so:hover{background:#37474f}
 
 /* landing */
-.hero{background:var(--nav);color:#fff;padding:56px 24px 60px;border-top:1px solid #37474f}
-.hero .in{max-width:1000px;margin:0 auto}
+.hero{background:var(--nav);color:#fff;padding:56px 24px 60px;border-top:1px solid #37474f;position:relative;overflow:hidden}
+.hero .in{max-width:1000px;margin:0 auto;position:relative}
+.hero .logo{position:absolute;right:-24px;top:50%;width:min(52vw,560px);aspect-ratio:2131/1004;height:auto;transform:translateY(-50%);color:#4dd0e1;opacity:.13;pointer-events:none}
+@media (max-width:760px){.hero .logo{opacity:.07}}
 .hero h1{margin:0 0 10px;font-size:40px;font-weight:300}
 .hero p{margin:0 0 26px;font-size:18px;color:#b0bec5;max-width:640px;font-weight:300}
 .cards{max-width:1048px;margin:-28px auto 40px;padding:0 24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px}
@@ -149,3 +154,7 @@ svg.chart .base{stroke:var(--ctl)}svg.chart .b{fill:var(--bar)}svg.chart .b.now{
 
 select option.off{color:var(--mute)}
 .props input.stake{min-width:270px}
+
+.props label.bad input{border-color:var(--warn);background:var(--warn-bg);color:var(--warn-tx)}
+.mailnote{display:flex;gap:7px;align-items:flex-start;font-size:12px;color:var(--mute);margin:-4px 0 8px;line-height:1.35}
+.mailnote.bad{color:var(--warn-tx)}.mailnote .ic{width:15px;height:15px;flex:none;color:var(--warn)}

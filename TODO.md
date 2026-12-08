@@ -40,6 +40,9 @@
 - [ ] Concurrent-edit protection; saving indicator; undo
 - [ ] Zone summary/totals and CSV export
 - [ ] Mobile polish; keyboard shortcuts (copy/paste ranges); accessibility pass
+- [ ] keyboard shortcuts (copy/paste ranges); accessibility pass
+- [ ] Inserting new logo (ask user)
+- [ ] Add email of whoever submitted report to the top of the ZL portal (warning flag for mismatch)
 
 ## Deployment (LXC)
 - [ ] Follow docs/DEPLOY.md; SELECT-only database role; scheduled backups of the SQLite file and a restore test
@@ -49,3 +52,6 @@
 
 ## Later
 - [ ] Historical explorer, reports, admin pages
+
+- [x] Real weekly_numbers form: matched by title, weekly + monthly answers, optional ward question (area's only ward assumed, stake narrows several), submitter email shown with a warning when it is not the area's email or one of its missionaries
+- [x] Mission logo in the navigation bar, home page and favicon

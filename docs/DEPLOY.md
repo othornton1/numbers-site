@@ -29,6 +29,9 @@ GRANT SELECT ON <schema>.<table> TO numbers_ro;
 -- zones, areas, stakes and wards are read from the organisation graph:
 GRANT USAGE ON SCHEMA public TO numbers_ro;
 GRANT SELECT ON public.org_node, public.org_edge TO numbers_ro;
+-- the submitter-email check (optional; without it entries just say "nothing to compare"):
+GRANT USAGE ON SCHEMA mission_organization TO numbers_ro;
+GRANT SELECT ON mission_organization.mission_units, mission_organization.missionaries TO numbers_ro;
 ```
 The app additionally opens every session read-only with a statement timeout.
 

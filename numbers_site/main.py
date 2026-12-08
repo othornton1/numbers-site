@@ -2,6 +2,7 @@
 It is a plain FastAPI app, so it can be mounted into a NiceGUI app later (see docs/DEPLOY.md)."""
 from __future__ import annotations
 
+import json
 import logging
 import secrets
 from contextlib import asynccontextmanager
@@ -17,9 +18,10 @@ from .api import auth_router, gateway_router
 from .api import debug as debug_router
 from .api import router
 from .auth import DebugAuth, GatewayAuth
-from .config import ROOT, Settings, load_settings
+from .config import SHARED, ROOT, Settings, load_settings
 from .errors import ServiceError
 from .mapping import MappingError, load_mapping
+from .directory import FakeDirectory, PgDirectory
 from .graph import PgGraph
 from .service import Service
 from .sources import make_source
@@ -47,7 +49,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     source = make_source(s)
     store = Store(s.store_file)
     structure = StructureProvider(s, PgGraph(s, source) if s.data_source == "postgres" else None)
-    service = Service(s, source, store, structure, mapping)
+    if s.data_source == "postgres":
+        directory = PgDirectory(s, source)
+    else:
+        demo = json.loads((SHARED / "demo_structure.json").read_text())
+        directory = FakeDirectory(a["name"] for z in demo["zones"] for a in z["areas"])
+    service = Service(s, source, store, structure, mapping, directory)
     auth = GatewayAuth(s, structure) if s.auth_mode == "gateway" else DebugAuth(s, structure)
 
     @asynccontextmanager

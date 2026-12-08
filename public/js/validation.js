@@ -49,6 +49,8 @@ NS.validation = (() => {
     if (entry.area && entry.ward && siblings.some(s => s.id !== entry.id && s.area === entry.area && s.ward === entry.ward))
       add('error', 'ward', `Duplicate entry for ${entry.area} / ${entry.ward} this week.`);
 
+    if (entry.formEmailCheck === 'mismatch') add('warning', 'email', `Submitted from ${entry.formEmail || ''}, which is not this area's email or a missionary assigned to it.`);
+
     for (const m of NS.config.metrics) {
       const v = entry.metrics[m.key], k = m.key;
       for (const f of ['wa', 'wg', 'ma', 'mg']) {

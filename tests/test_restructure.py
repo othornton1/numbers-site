@@ -143,7 +143,7 @@ def test_entries_nobody_has_seen_yet_are_recorded_before_the_structure_changes()
         src = s.app.state.source
         new = json.loads(json.dumps(src.rows[-1]["payload"])); new["response_id"] = "late-1"
         for a in new["answers"].values():
-            if a["title"] == "Pick your current Ward or Branch": a["value"] = "Demo Ward 1"
+            if a["title"] == "Pick your Ward / Branch": a["value"] = "Demo Ward 1"
             if a["title"] == "Pick your current Teaching Area": a["value"] = "Demo Area A1"
         src.rows.append({"payload": new, "submittedAt": src.rows[-1]["submittedAt"]})
         s.g.rename("Demo Ward 1", "Ward One (new)"); s.changed()                                 # the entry arrived, nobody opened it, then the rename

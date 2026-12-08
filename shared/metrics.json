@@ -3,35 +3,40 @@
     {
       "key": "NPBT",
       "label": "NPBT",
-      "formTitle": "New People Being Taught",
+      "formTitleWeekly": "NPBT Weekly",
+      "formTitleMonthly": "NPBT Monthly",
       "hardMax": 40,
       "softMax": 20
     },
     {
       "key": "PM@S",
       "label": "PM@S",
-      "formTitle": "People Being Taught Who Attend Sacrament Meeting",
+      "formTitleWeekly": "PMAS Weekly",
+      "formTitleMonthly": "PMAS Monthly",
       "hardMax": 30,
       "softMax": 15
     },
     {
       "key": "RC@S",
       "label": "RC@S",
-      "formTitle": "New Members Attending Sacrament Meeting",
+      "formTitleWeekly": "RCAS Weekly",
+      "formTitleMonthly": "RCAS Monthly",
       "hardMax": 20,
       "softMax": 10
     },
     {
       "key": "MPLs",
       "label": "MPLs",
-      "formTitle": "Lessons with a Member Participating",
+      "formTitleWeekly": "MPL Weekly",
+      "formTitleMonthly": "MPL Monthly",
       "hardMax": 40,
       "softMax": 20
     },
     {
       "key": "OD",
       "label": "OD",
-      "formTitle": "People with a Baptismal Date",
+      "formTitleWeekly": "On-date Weekly",
+      "formTitleMonthly": "On-date Monthly",
       "hardMax": 15,
       "softMax": 8,
       "snapshot": true
@@ -39,14 +44,16 @@
     {
       "key": "B/C",
       "label": "B/C",
-      "formTitle": "People Who Are Baptized and Confirmed",
+      "formTitleWeekly": "B+C Weekly",
+      "formTitleMonthly": "B+C Monthly",
       "hardMax": 10,
       "softMax": 5
     }
   ],
   "formQuestions": {
-    "zone": "Pick your current Zone",
+    "stake": "Which stake?",
     "area": "Pick your current Teaching Area",
-    "ward": "Pick your current Ward or Branch"
+    "ward": "Pick your Ward / Branch",
+    "zone": ""
   }
 }

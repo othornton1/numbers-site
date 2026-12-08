@@ -42,10 +42,11 @@ def parse(payload: dict, mapping: FormMapping = DEFAULT_MAPPING) -> dict:
     metrics = {}
     for m in METRICS:
         wa, wg = split_ab(_pick(answers, mapping.metrics[m["key"]]))
-        metrics[m["key"]] = {"wa": wa, "wg": wg, "ma": "", "mg": ""}
+        ma, mg = split_ab(_pick(answers, mapping.monthly[m["key"]]))
+        metrics[m["key"]] = {"wa": wa, "wg": wg, "ma": ma, "mg": mg}
     q = mapping.questions
-    return {"zoneName": _text(_pick(answers, q["zone"])), "area": _text(_pick(answers, q["area"])),
-            "ward": _text(_pick(answers, q["ward"])), "metrics": metrics}
+    return {"zoneName": _text(_pick(answers, q["zone"])), "area": _text(_pick(answers, q["area"])), "ward": _text(_pick(answers, q["ward"])),
+            "stake": _text(_pick(answers, q["stake"])), "email": _text((payload or {}).get("email")), "metrics": metrics}
 
 
 def _index(structure: dict) -> dict:
@@ -53,7 +54,7 @@ def _index(structure: dict) -> dict:
     ix = structure.get("_idx")
     if ix:
         return ix
-    zones, areas, wards, ward_areas, stake_of = {}, {}, {}, {}, {}
+    zones, areas, wards, ward_areas, stake_of, stakes = {}, {}, {}, {}, {}, {}
     area_by_id, ward_name_by_id, ward_id_by_key, ward_areas_by_id, zone_by_id = {}, {}, {}, {}, {}
     for z in structure["zones"]:
         zone_by_id[str(z["id"])] = z
@@ -69,6 +70,7 @@ def _index(structure: dict) -> dict:
             for w in a["wards"]:
                 wards.setdefault(norm(w), w); ward_areas.setdefault(norm(w), []).append((z, a))
     for k in structure.get("stakes", []):
+        stakes.setdefault(norm(k["name"]), k)
         for w in k["wards"]:
             wards.setdefault(norm(w), w); stake_of.setdefault(norm(w), k["name"])
     for i, name in (structure.get("wardIds") or {}).items():
@@ -76,7 +78,7 @@ def _index(structure: dict) -> dict:
         ward_name_by_id[str(i)] = name; ward_id_by_key.setdefault(norm(name), str(i))
     al = structure.get("aliases") or {}
     ix = structure["_idx"] = {"zones": zones, "areas": areas, "wards": wards, "wardAreas": ward_areas, "stakeOf": stake_of,
-                              "areaById": area_by_id, "wardNameById": ward_name_by_id, "wardIdByKey": ward_id_by_key,
+                              "stakes": stakes, "areaById": area_by_id, "wardNameById": ward_name_by_id, "wardIdByKey": ward_id_by_key,
                               "wardAreasById": ward_areas_by_id, "zoneById": zone_by_id,
                               "wardAlias": {norm(o): n for o, n in (al.get("wards") or {}).items()},
                               "areaAlias": {norm(o): n for o, n in (al.get("areas") or {}).items()}}
@@ -122,8 +124,13 @@ def locate(structure: dict, parsed: dict) -> dict:
         zone = ix["zones"].get(norm(parsed["zoneName"]))
     if not zone:
         problems.append("no_zone")
-    if not ward and not norm(ward_txt) and area_def and len(area_def["wards"]) == 1:
-        ward = area_def["wards"][0]
+    if not ward and not norm(ward_txt) and area_def:     # no ward was asked (the area has only one): assume it; if several, the stake narrows them
+        cands = area_def["wards"]
+        stake = ix["stakes"].get(norm(parsed.get("stake")))
+        if len(cands) > 1 and stake:
+            cands = [w for w in cands if w in stake["wards"]]
+        if len(cands) == 1:
+            ward = cands[0]
     return {"zone": zone, "areaDef": area_def, "ward": ward if ward else ward_txt, "problems": problems}
 
 
@@ -136,7 +143,7 @@ def payload_to_entry(payload: dict, structure: dict, submitted_at, tz: str, mapp
     date = local_date(when, tz)
     rid = payload.get("response_id") or ""
     return {
-        "id": rid or new_id(), "responseId": rid, "source": "form", "status": "pending",
+        "id": rid or new_id(), "responseId": rid, "source": "form", "formEmail": p["email"], "status": "pending",
         "zoneId": zone["id"] if zone else "", "zoneName": zone["name"] if zone else p["zoneName"],
         "stake": _index(structure)["stakeOf"].get(norm(ward), ""),
         "area": area, "ward": ward, "date": date,

@@ -114,6 +114,17 @@
     e.ward = a.wards.length === 1 ? a.wards[0] : same.length ? same[0] : '';
   }
 
+  // who the form was submitted from; a warning when that is not the area's email or one of its missionaries
+  function submitter(e) {
+    if (e.source !== 'form' || !e.formEmail) return '';
+    const bad = e.formEmailCheck === 'mismatch', note = {
+      area: "This is the area's email.", missionary: 'This is a missionary assigned to the area.', unknown: 'Nothing on file to compare this with.',
+      mismatch: "Not the area's email or any missionary assigned to this area."
+    }[e.formEmailCheck] || '';
+    return `<label class="${bad ? 'bad' : ''}">Submitted by<input class="stake" value="${esc(e.formEmail)}" disabled title="${esc(note)}"></label>`
+      + (note ? `<div class="mailnote ${bad ? 'bad' : ''}">${bad ? ic('warn', 'ic') : ''}<span>${esc(note)}</span></div>` : '');
+  }
+
   function renderProps() {
     const e = cur(); if (!e) { $('props').innerHTML = ''; return; }
     const lk = locked(e) ? 'disabled' : '', z = zone(), selArea = areaByName(e.area);
@@ -127,7 +138,9 @@
     $('props').innerHTML = `
       <label>Date<input type="date" data-h="date" value="${esc(e.date)}" ${lk}></label>
       <label>Ward<select data-h="ward" ${lk}>${wOpts}</select></label>
-      <label>Area<select data-h="area" ${lk}>${aOpts}</select></label>${e.stake ? `<label>Stake<input class="stake" value="${esc(e.stake)}" disabled></label>` : ''}`;
+      <label>Area<select data-h="area" ${lk}>${aOpts}</select></label>
+      <label>Stake<input class="stake" value="${esc(e.stake)}" disabled></label>
+      ${submitter(e)}`;
   }
 
   function renderGrid() {

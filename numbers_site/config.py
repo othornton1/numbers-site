@@ -75,6 +75,16 @@ class Settings(BaseSettings):
     ledger_days: int = 400                    # how far back submissions are recorded against the org graph (so history follows reorganisations)
     aliases_file: str = ""                    # old name -> current name for renamed wards/areas (see data/aliases.example.toml)
 
+    # who an area's submissions may come from (read-only): the area's own email and the missionaries assigned to it
+    org_schema: str = "mission_organization"
+    org_missionaries_table: str = "missionaries"     # area_id (= org_node id of the area), email_address
+    org_units_table: str = "mission_units"           # id (= org_node id of the area), email
+    org_email_column: str = "email_address"
+    org_area_column: str = "area_id"
+    org_units_id_column: str = "id"
+    org_units_email_column: str = "email"
+    directory_cache_seconds: int = 300
+
     # the organisation graph: one row per zone/district/area/stake/ward in the node table, parent -> child links in the edge table
     org_graph_schema: str = "public"
     org_node_table: str = "org_node"          # id, name, type (ZONE | MISSION | DISTRICT | AREA | UNIT), has_units
@@ -97,8 +107,8 @@ class Settings(BaseSettings):
     db_table: str = ""
     db_payload_column: str = "payload"
     db_submitted_column: str = "submitted_at"
-    weekly_form_id: str = ""
-    weekly_form_type: str = ""
+    weekly_form_type: str = "weekly_numbers"  # only submissions whose payload has this form_type are read ("" = any)
+    weekly_form_id: str = ""                  # optional extra filter on the payload's form_id
 
     @property
     def show_debug_endpoints(self) -> bool:
@@ -165,8 +175,8 @@ class Settings(BaseSettings):
         if self.data_source not in ("fake", "postgres"):
             p.append("DATA_SOURCE must be 'fake' or 'postgres'.")
         if self.data_source == "postgres":
-            if not self.weekly_form_id:
-                p.append("WEEKLY_FORM_ID is required when DATA_SOURCE=postgres.")
+            if not self.weekly_form_id and not self.weekly_form_type:
+                p.append("Set WEEKLY_FORM_TYPE (default weekly_numbers) and/or WEEKLY_FORM_ID when DATA_SOURCE=postgres.")
             if not self.database_url and not (self.pghost and self.pgdatabase):
                 p.append("Set DATABASE_URL (or PGHOST + PGDATABASE [+ PGUSER, PGPASSWORD]) when DATA_SOURCE=postgres.")
             for name in ("db_schema", "db_table"):
@@ -179,7 +189,8 @@ class Settings(BaseSettings):
             if self.auth_mode == "debug" and self.host not in LOOPBACK and not self.allow_debug_auth_on_network:
                 p.append("Refusing to serve REAL data with debug auth on a non-loopback HOST. Keep HOST=127.0.0.1 "
                          "(use an SSH tunnel) until SSO exists, or set ALLOW_DEBUG_AUTH_ON_NETWORK=1 if you accept the risk.")
-        for name in ("org_graph_schema", "org_node_table", "org_edge_table"):
+        for name in ("org_schema", "org_missionaries_table", "org_units_table", "org_email_column", "org_area_column", "org_units_id_column", "org_units_email_column",
+                     "org_graph_schema", "org_node_table", "org_edge_table"):
             if not _IDENT.match(getattr(self, name)):
                 p.append(f"{name.upper()} must be a plain SQL identifier (letters, digits, underscore).")
         if self.structure_source and self.structure_source not in ("org", "file", "fake"):

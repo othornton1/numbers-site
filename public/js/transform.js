@@ -12,11 +12,12 @@ NS.transform = {
     for (const a of Object.values(p?.answers || {})) byTitle[this.norm(a?.title)] = a?.value;
     const q = NS.config.formQuestions, metrics = {};
     for (const m of NS.config.metrics) {
-      const [wa, wg] = this.splitAB(byTitle[this.norm(m.formTitle)]);
-      metrics[m.key] = { wa, wg, ma: '', mg: '' };
+      const [wa, wg] = this.splitAB(byTitle[this.norm(m.formTitleWeekly)]), [ma, mg] = this.splitAB(byTitle[this.norm(m.formTitleMonthly)]);
+      metrics[m.key] = { wa, wg, ma, mg };
     }
-    return { zoneName: String(byTitle[this.norm(q.zone)] ?? '').trim(), area: String(byTitle[this.norm(q.area)] ?? '').trim(),
-      ward: String(byTitle[this.norm(q.ward)] ?? '').trim(), metrics };
+    const txt = t => String(byTitle[this.norm(t)] ?? '').trim();
+    return { zoneName: q.zone ? txt(q.zone) : '', area: txt(q.area), ward: txt(q.ward), stake: q.stake ? txt(q.stake) : '',
+      email: String(p?.email ?? '').trim(), metrics };
   },
   // Where an entry belongs. The ward and the area do the work; the zone follows from the area (same rules as forms.locate in Python):
   //   area named and known -> that area | only the ward -> the one area covering it (several: the zone only if they share one) | else the zone answer
@@ -41,7 +42,12 @@ NS.transform = {
     }
     if (!zone && n(p.zoneName)) zone = zones.get(n(p.zoneName));
     let w = ward || p.ward;
-    if (!ward && !n(p.ward) && areaDef && areaDef.wards.length === 1) w = areaDef.wards[0];
+    if (!ward && !n(p.ward) && areaDef) {                                   // no ward asked (the area has only one): assume it; if several, the stake narrows them
+      let ws = areaDef.wards;
+      const st = n(p.stake) ? (structure.stakes || []).find(k => n(k.name) === n(p.stake)) : null;
+      if (ws.length > 1 && st) ws = ws.filter(x => st.wards.includes(x));
+      if (ws.length === 1) w = ws[0];
+    }
     return { zone, areaDef, ward: w };
   },
   // submittedAt: optional ISO string/Date from the database column (preferred over payload.submitted_at)
@@ -52,7 +58,7 @@ NS.transform = {
     const date = new Intl.DateTimeFormat('en-CA', { timeZone: NS.config.timeZone }).format(when);
     const areaName = areaDef ? areaDef.name : parsed.area;
     return {
-      id: p.response_id || NS.util.uid(), responseId: p.response_id || '', source: 'form', status: 'pending',
+      id: p.response_id || NS.util.uid(), responseId: p.response_id || '', source: 'form', formEmail: parsed.email, status: 'pending',
       zoneId: zone?.id || '', zoneName: zone ? zone.name : parsed.zoneName, area: areaName, ward, date, metrics, notes: '', rawSubmittedAt: when.toISOString(),
       original: { area: areaName, ward, date, metrics: JSON.parse(JSON.stringify(metrics)) }
     };

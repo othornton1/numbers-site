@@ -15,8 +15,9 @@ URL = os.environ.get("TEST_DATABASE_URL")
 
 
 def _payload(form, rid, zone, area, when, npbt="2/4", ftype="weekly_numbers"):
-    return {"answers": {"a1": {"title": "Pick your current Zone", "value": zone}, "q" + rid: {"title": "Pick your current Teaching Area", "value": area},
-                        "a3": {"title": "New People Being Taught", "value": npbt}, "a4": {"title": "People with a Baptismal Date ", "value": "1/1"}},
+    return {"email": "area@example.invalid",
+            "answers": {"a1": {"title": "Pick your current Zone", "value": zone}, "q" + rid: {"title": "Pick your current Teaching Area", "value": area},
+                        "a3": {"title": "NPBT Weekly", "value": npbt}, "a4": {"title": "On-date Weekly ", "value": "1/1"}},
             "form_id": form, "form_type": ftype, "response_id": rid, "submitted_at": when}
 
 
@@ -105,3 +106,27 @@ def test_graph_sql_and_gateway_zone_matching():
     finally:
         with psycopg.connect(URL, autocommit=True) as c:
             c.execute("DROP SCHEMA IF EXISTS org_test CASCADE")
+
+
+@pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL not set")
+def test_directory_sql():
+    """The area email (mission_units.email) and the missionaries of an area (missionaries.email_address) through real SQL."""
+    import psycopg
+    from numbers_site.directory import PgDirectory
+    with psycopg.connect(URL, autocommit=True) as c:
+        c.execute("DROP SCHEMA IF EXISTS org_dir CASCADE"); c.execute("CREATE SCHEMA org_dir")
+        c.execute("CREATE TABLE org_dir.mission_units (id int8 primary key, name text, email text)")
+        c.execute("CREATE TABLE org_dir.missionaries (id int8, email_address text, area_id int8)")
+        c.execute("INSERT INTO org_dir.mission_units VALUES (500000030,'Area A','Area.A@missionary.org'),(500000031,'Area B',NULL),(500000032,'Area C','c1@x.org, c2@x.org')")
+        c.execute("INSERT INTO org_dir.missionaries VALUES (1,'Elder.One@missionary.org',500000030),(2,'sister.two@missionary.org',500000030),(3,'elder.three@missionary.org',500000031),(4,NULL,500000030),(5,'x@y.org',NULL)")
+        class Src:
+            async def fetch(self, q, params=None):
+                with psycopg.connect(URL) as conn:
+                    return conn.execute(q, params).fetchall()
+        d = PgDirectory(settings(org_schema="org_dir", data_source="fake"), Src())
+        chk = lambda area, email: asyncio.run(d.check({"areaId": area, "formEmail": email}))
+        assert chk("500000030", "area.a@MISSIONARY.org") == "area" and chk("500000030", "elder.one@missionary.org") == "missionary"
+        assert chk("500000030", "nobody@missionary.org") == "mismatch" and chk("500000032", "C2@x.org") == "area"
+        assert chk("500000031", "elder.three@missionary.org") == "missionary" and chk("500000031", "other@missionary.org") == "mismatch"   # only missionaries on file
+        assert chk("999", "a@b.org") == "unknown" and chk("", "a@b.org") == "unknown" and chk("500000030", "") == "none"
+        c.execute("DROP SCHEMA org_dir CASCADE")

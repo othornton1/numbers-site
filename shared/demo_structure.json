@@ -42,6 +42,13 @@
           "wards": [
             "Demo Ward 8"
           ]
+        },
+        {
+          "name": "Demo Area A7",
+          "wards": [
+            "Demo Ward 4",
+            "Demo Ward 7"
+          ]
         }
       ]
     },

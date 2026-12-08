@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 from .config import SHARED, Settings
 from .util import norm
 
-ROLES = ("ward", "area", "zone")
-DEFAULT_WARD_TITLE = "Pick your current Ward or Branch"
+ROLES = ("ward", "area", "stake", "zone")
+DEFAULT_WARD_TITLE = "Pick your Ward / Branch"
 LEGACY = {"report_by": "the form no longer needs a zone/stake toggle: the zone is worked out from the ward and area",
           "zone_stakes": "stakes and wards now come from the organisation database, so there is no stake-to-zone table to maintain"}
 
@@ -55,14 +55,15 @@ def question_from(spec, where: str) -> Question:
 @dataclass
 class FormMapping:
     questions: dict[str, Question] = field(default_factory=dict)
-    metrics: dict[str, Question] = field(default_factory=dict)
+    metrics: dict[str, Question] = field(default_factory=dict)         # weekly "actual/goal" question per metric
+    monthly: dict[str, Question] = field(default_factory=dict)         # monthly "actual/goal" question per metric
     source: str = "built-in defaults"
     warnings: list[str] = field(default_factory=list)
 
     def describe(self) -> dict:
         return {"source": self.source, "warnings": self.warnings,
                 "questions": {k: v.describe() for k, v in self.questions.items()},
-                "metrics": {k: v.describe() for k, v in self.metrics.items()}}
+                "metrics": {k: {"weekly": v.describe(), "monthly": self.monthly[k].describe()} for k, v in self.metrics.items()}}
 
 
 def default_mapping() -> FormMapping:
@@ -70,8 +71,9 @@ def default_mapping() -> FormMapping:
     fq = cfg["formQuestions"]
     return FormMapping(
         questions={"ward": question_from(fq.get("ward") or DEFAULT_WARD_TITLE, "ward"), "area": question_from(fq["area"], "area"),
-                   "zone": question_from(fq["zone"], "zone")},
-        metrics={m["key"]: question_from(m["formTitle"], m["key"]) for m in cfg["metrics"]})
+                   "stake": question_from(fq.get("stake", ""), "stake"), "zone": question_from(fq.get("zone", ""), "zone")},
+        metrics={m["key"]: question_from(m["formTitleWeekly"], m["key"]) for m in cfg["metrics"]},
+        monthly={m["key"]: question_from(m["formTitleMonthly"], m["key"]) for m in cfg["metrics"]})
 
 
 def parse_mapping(raw: dict, base: FormMapping | None = None, source: str = "file") -> FormMapping:
@@ -85,19 +87,24 @@ def parse_mapping(raw: dict, base: FormMapping | None = None, source: str = "fil
         raise MappingError(f"unknown top-level key(s) {sorted(unknown)}; allowed: [questions], [metrics]")
     questions = dict(m.questions)
     for k, spec in (raw.get("questions") or {}).items():
-        if k == "stake":
-            warnings.append("[questions].stake is ignored: the stake is worked out from the ward. You can delete it."); continue
         if k not in ROLES:
             raise MappingError(f"[questions]: unknown role '{k}' (allowed: {', '.join(ROLES)})")
         questions[k] = question_from(spec, f"[questions].{k}")
-    metrics = dict(m.metrics)
+    metrics, monthly = dict(m.metrics), dict(m.monthly)
     for k, spec in (raw.get("metrics") or {}).items():
         if k not in metrics:
             raise MappingError(f"[metrics]: unknown metric '{k}' (known: {', '.join(metrics)})")
-        metrics[k] = question_from(spec, f"[metrics].{k}")
+        if isinstance(spec, dict) and (set(spec) & {"weekly", "monthly"}):          # NPBT = { weekly = "NPBT Weekly", monthly = "NPBT Monthly" }
+            extra = set(spec) - {"weekly", "monthly"}
+            if extra:
+                raise MappingError(f"[metrics].{k}: unknown key(s) {sorted(extra)} (use weekly / monthly)")
+            if "weekly" in spec: metrics[k] = question_from(spec["weekly"], f"[metrics].{k}.weekly")
+            if "monthly" in spec: monthly[k] = question_from(spec["monthly"], f"[metrics].{k}.monthly")
+        else:                                                                       # NPBT = "NPBT Weekly": just the weekly question
+            metrics[k] = question_from(spec, f"[metrics].{k}")
     if not questions["ward"] and not questions["area"]:
         raise MappingError("[questions] needs at least a ward or an area question: that is how an entry finds its zone")
-    return FormMapping(questions, metrics, source, warnings)
+    return FormMapping(questions, metrics, monthly, source, warnings)
 
 
 def load_mapping(s: Settings) -> FormMapping:

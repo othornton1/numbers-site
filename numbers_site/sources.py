@@ -49,10 +49,11 @@ class PgSource:
         self.table = sql.SQL("{}.{}").format(sql.Identifier(s.db_schema), sql.Identifier(s.db_table))
         self.payload = sql.SQL("{}::jsonb").format(sql.Identifier(s.db_payload_column))
         self.sub = sql.Identifier(s.db_submitted_column)
-        self.where = [sql.SQL("{}->>'form_id' = %s").format(self.payload)]
-        self.args: list = [s.weekly_form_id]
+        self.where, self.args = [], []                      # which submissions are weekly numbers: by form_type, and by form_id if one is given
         if s.weekly_form_type:
             self.where.append(sql.SQL("{}->>'form_type' = %s").format(self.payload)); self.args.append(s.weekly_form_type)
+        if s.weekly_form_id:
+            self.where.append(sql.SQL("{}->>'form_id' = %s").format(self.payload)); self.args.append(s.weekly_form_id)
 
     async def open(self) -> None:
         await self.pool.open(wait=False)
@@ -117,6 +118,10 @@ class PgSource:
                 "lastSubmittedAt": last.isoformat() if last else None, "totalRowsInTable": total}
 
 
+def fake_slug(s: str) -> str:
+    return "".join(c if c.isalnum() else "-" for c in s.lower()).strip("-")
+
+
 class FakeSource:
     """Generated submissions in the same raw shape as the real rows, so the whole import path is exercised."""
     name = "fake"
@@ -133,18 +138,37 @@ class FakeSource:
 
         def ri(lo, hi): return lo + int(rnd() * (hi - lo + 1))
         today = today_local(self.tz); cw = week_start(today, s.week_starts_on); n = [0]
+        stake_of = {w: k["name"] for k in demo["stakes"] for w in k["wards"]}
+        area_wards = {a["name"]: a["wards"] for z in demo["zones"] for a in z["areas"]}
+        month_sum: dict = {}                        # (area, ward, metric, month) -> [weekly actuals so far, weekly goals so far]
 
-        def make(area, ward, date, vals, zone=None):
-            """One submission, shaped like the real form: it names the ward and (always, here) the area; the zone is worked out."""
+        def monthly(area, ward, date, vals):
+            """The month-to-date "actual/goal" the form asks for: earlier weeks of the month + this week (OD: the value now)."""
+            out = {}
+            for m in METRICS:
+                wa, wg = (int(x) for x in vals[m["key"]].split("/"))
+                acc = month_sum.setdefault((area, ward, m["key"], date[:7]), [0, 0])
+                out[m["key"]] = f"{wa}/{wg}" if m.get("snapshot") else f"{acc[0] + wa}/{acc[1] + wg}"
+                acc[0] += wa; acc[1] += wg
+            return out
+
+        def make(area, ward, date, vals, zone=None, email="area", month=None):
+            """One submission, shaped like the real form: stake, then the area, and the ward only when the area has several."""
             a, q = {}, [0]
             def add(title, value): q[0] += 1; a[f"fq{q[0]}"] = {"title": title, "value": str(value)}
-            add("Service Hours", ri(0, 6)); add("Pre-planned Lessons", ri(0, 20)); add("Do you have friend baptismal updates this week?", "No")
+            add("Service Hours", ri(0, 6)); add("Lessons", ri(0, 20)); add("Do you have friend baptismal updates this week?", "No")
             if zone: add("Pick your current Zone", zone)
-            add(DEFAULT_WARD_TITLE, ward); add("Pick your current Teaching Area", area)
-            for m in METRICS: add(m["formTitle"] + " ", vals[m["key"]])
+            add("Which stake?", stake_of.get(ward, ""))
+            add("Pick your current Teaching Area", area)
+            if len(area_wards.get(area, [0, 0])) > 1 or not ward:
+                add(DEFAULT_WARD_TITLE, ward)
+            mon = month or monthly(area, ward, date, vals)
+            for m in METRICS:
+                add(m["formTitleWeekly"], vals[m["key"]]); add(m["formTitleMonthly"], mon[m["key"]])
             n[0] += 1
             when = datetime.fromisoformat(f"{date}T18:00:00+00:00")
-            self.rows.append({"payload": {"answers": a, "form_id": "FAKE_FORM", "form_type": "weekly_numbers",
+            who = {"area": f"area.{fake_slug(area)}@areas.example.invalid", "missionary": f"elder.{fake_slug(area)}@missionary.example.invalid"}.get(email, email)
+            self.rows.append({"payload": {"email": who, "answers": a, "form_id": "FAKE_FORM", "form_type": "weekly_numbers",
                                           "response_id": f"fake-{n[0]}", "submitted_at": when.isoformat().replace("+00:00", "Z")}, "submittedAt": when})
 
         spec = {"NPBT": (6, 2, 8), "PM@S": (3, 0, 4), "RC@S": (2, 0, 3), "MPLs": (8, 3, 10), "OD": (1, 0, 2), "B/C": (1, 0, 2)}
@@ -153,14 +177,14 @@ class FakeSource:
             if date > today: date = today               # current week: pretend they submitted today
             for z in demo["zones"]:
                 for a in z["areas"]:
-                    for ward in a["wards"]:
-                        make(a["name"], ward, date, {k: f"{ri(lo, hi)}/{g}" for k, (g, lo, hi) in spec.items()})
+                    for i, ward in enumerate(a["wards"]):
+                        make(a["name"], ward, date, {k: f"{ri(lo, hi)}/{g}" for k, (g, lo, hi) in spec.items()}, email="missionary" if (w + i) % 3 == 0 else "area")
         cur = add_days(cw, 3); cur = today if cur > today else cur
         odd = {"NPBT": "99/0", "PM@S": "1/2", "RC@S": "0/1", "MPLs": "3/8", "OD": "1/1", "B/C": "0/1"}
         ok = {"NPBT": "3/6", **{k: v for k, v in odd.items() if k != "NPBT"}}
         first = demo["zones"][0]["areas"][0]
-        make(first["name"], first["wards"][0], cur, odd)                                            # duplicate + absurd value
-        make("Demo Area ZZ (not in structure)", "Demo Ward 3", cur, ok)                             # unknown area, ward in two areas of one zone: zone known, area kept as typed
+        make(first["name"], first["wards"][0], cur, odd, email="someone.else@example.invalid")      # duplicate + absurd value + an email nobody knows
+        make("Demo Area ZZ (not in structure)", "Demo Ward 3", cur, ok, email="")                   # unknown area, ward in two areas of one zone; no email
         make("", "Demo Ward Nowhere", cur, ok)                                                      # nothing matches: no zone
 
     async def open(self): ...
