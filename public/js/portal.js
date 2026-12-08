@@ -1,6 +1,8 @@
 (() => {
   const U = NS.util, V = NS.validation, esc = U.esc, $ = id => document.getElementById(id), M = NS.config.metrics;
   const ic = (n, c = '') => NS.icons.html(n, c);
+  // weeks are named by the day they END (the last day of the reporting week), not the day they start
+  const wkEnd = d => U.fmt(U.addDays(U.weekStart(d), 6));
   const FIELDS = [['wa', 'Weekly Actual'], ['wg', 'Weekly Goal'], ['ma', 'Monthly Actual'], ['mg', 'Monthly Goal']];
   const COLS = 'BCDE';
   const S = { user: null, structure: null, zoneId: null, week: null, entries: [], history: [], sel: null, results: {}, cell: null, prop: null };
@@ -25,6 +27,7 @@
   /* ---------- load ---------- */
   async function init() {
     NS.icons.hydrate();
+    $('helpBtn').onclick = () => NS.contact.open();
     $('logout').onclick = async ev => { ev.preventDefault(); const r = await NS.api.logout(); location.href = r?.redirect || NS.config.loginUrl; };
     S.user = await NS.api.getSession();
     if (!S.user) { setTimeout(() => { location.href = `${NS.config.loginUrl}?next=${encodeURIComponent(location.pathname)}`; }, 50); $('grid').innerHTML = `<div class="hintline">You are not signed in. <a href="${esc(NS.config.loginUrl)}?next=${encodeURIComponent(location.pathname)}">Sign in</a></div>`; return; }
@@ -70,7 +73,7 @@
     const cw = curWeek(), opts = [];
     for (let w = cw; opts.length < 26; w = U.addDays(w, -7)) opts.push(w);
     if (!opts.includes(S.week)) opts.push(S.week);
-    $('weekSel').innerHTML = opts.map(w => `<option value="${w}" ${w === S.week ? 'selected' : ''}>Week of ${U.fmt(w)}${w === cw ? ' (current)' : ''}</option>`).join('');
+    $('weekSel').innerHTML = opts.map(w => `<option value="${w}" ${w === S.week ? 'selected' : ''}>Week of ${wkEnd(w)}${w === cw ? ' (current)' : ''}</option>`).join('');
     $('nextWk').disabled = S.week >= cw;
     const n = S.entries.length, sub = S.entries.filter(locked).length, b = $('wkBadge');
     if (!n) { b.className = 'pill none'; b.textContent = 'No entries'; }
@@ -185,7 +188,9 @@
       const { m, f } = S.cell, md = mDef(m), a1 = COLS[FIELDS.findIndex(x => x[0] === f)] + (M.indexOf(md) + 2);
       ref.innerHTML = `<b>${a1}</b><span>${esc(md.label)} · ${fLabel(f)}</span>`;
       const issue = r.find(i => i.field === `${m}.${f}`);
-      if (f === 'ma' || f === 'mg') {
+      if (f === 'mg') {
+        t.innerHTML = `<span class="t-mute">Monthly goal: as reported by the area. It is not calculated from the weekly goals.</span>`;
+      } else if (f === 'ma') {
         const bd = V.breakdown(e, S.history, m), entered = e.metrics[m][f], calc = bd[f], same = String(entered).trim() === String(calc);
         t.innerHTML = `${same ? ic('check', 't-ok') : ic('warn', 't-warn')}<span class="${same ? 't-ok' : 't-warn'}">Entered ${entered === '' ? 'blank' : esc(entered)} · Calculated ${calc}</span>` +
           `<span class="t-mute">${bd.snapshot ? 'snapshot: equals this week’s value' : `${bd.parts.length} earlier submitted week${bd.parts.length === 1 ? '' : 's'} + this week`} · right-click for details</span>`;
@@ -216,11 +221,11 @@
     const e = cur(); if (!e) return; const m = input.dataset.m, f = input.dataset.f, md = mDef(m), lk = locked(e), isM = f === 'ma' || f === 'mg';
     S.cell = { m, f }; updateFormula(); const bd = V.breakdown(e, S.history, m);
     const items = [
-      { id: 'calc', icon: 'calc', label: `Show calculated monthly for ${md.label}…` },
+      { id: 'calc', icon: 'calc', label: `Show monthly actual calculation for ${md.label}…` },
       { id: 'hist', icon: 'history', label: `Show ${md.label} history for this ward…` }, '-',
-      { id: 'use', icon: 'fill', label: isM ? `Use calculated value (${bd[f]})` : 'Use calculated value', dis: lk || !isM },
-      { id: 'useRow', icon: 'fill', label: `Use calculated monthly for ${md.label}`, dis: lk },
-      { id: 'useAll', icon: 'fill', label: 'Fill all monthly cells from calculated', dis: lk }, '-',
+      { id: 'use', icon: 'fill', label: f === 'ma' ? `Use calculated value (${bd.ma})` : 'Use calculated value', dis: lk || f !== 'ma' },
+      { id: 'useRow', icon: 'fill', label: `Use calculated monthly actual for ${md.label}`, dis: lk },
+      { id: 'useAll', icon: 'fill', label: 'Fill all monthly actuals from calculated', dis: lk }, '-',
       { id: 'clear', icon: 'clear', label: 'Clear cell', dis: lk }
     ];
     const c = $('ctx');
@@ -233,8 +238,8 @@
     closeCtx(); const e = cur(), c = S.cell; if (!e || !c) return;
     if (act === 'calc' || act === 'hist') return openInsight(c.m, act);
     if (act === 'use') await changeAndKeep(x => { x.metrics[c.m][c.f] = String(V.breakdown(x, S.history, c.m)[c.f]); });
-    if (act === 'useRow') await changeAndKeep(x => { const b = V.breakdown(x, S.history, c.m); x.metrics[c.m].ma = String(b.ma); x.metrics[c.m].mg = String(b.mg); });
-    if (act === 'useAll') await changeAndKeep(x => M.forEach(m => { const b = V.breakdown(x, S.history, m.key); x.metrics[m.key].ma = String(b.ma); x.metrics[m.key].mg = String(b.mg); }));
+    if (act === 'useRow') await changeAndKeep(x => { const b = V.breakdown(x, S.history, c.m); x.metrics[c.m].ma = String(b.ma); });
+    if (act === 'useAll') await changeAndKeep(x => M.forEach(m => { const b = V.breakdown(x, S.history, m.key); x.metrics[m.key].ma = String(b.ma); }));
     if (act === 'clear') await changeAndKeep(x => { x.metrics[c.m][c.f] = ''; });
   }
 
@@ -242,7 +247,7 @@
   function openInsight(key, pivot) {
     const e = cur(), md = mDef(key); if (!e) return;
     $('inTitle').textContent = `${md.label}${md.snapshot ? ' (snapshot)' : ''} · ${e.ward || 'no ward selected'}`;
-    $('inSub').textContent = `${e.area || 'no area'} · week of ${U.fmt(S.week)}`;
+    $('inSub').textContent = `${e.area || 'no area'} · week of ${wkEnd(S.week)}`;
     const show = p => {
       document.querySelectorAll('#inPivot button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
       $('inBody').innerHTML = p === 'calc' ? calcHtml(e, md) : histHtml(e, md);
@@ -253,14 +258,14 @@
 
   function calcHtml(e, md) {
     const bd = V.breakdown(e, S.history, md.key), ev = e.metrics[md.key];
-    const entered = f => { const same = String(ev[f]).trim() === String(bd[f]); return `${ev[f] === '' ? '—' : esc(ev[f])}${ic(same ? 'check' : 'error', same ? 't-ok' : 't-err')}`; };
+    const entered = f => { const same = String(ev[f]).trim() === String(bd[f]); return `${ev[f] === '' ? '—' : esc(ev[f])}${f === 'mg' ? '' : ic(same ? 'check' : 'error', same ? 't-ok' : 't-err')}`; };
     let h = '';
     if (bd.snapshot) h += `<div class="note snap"><b>${esc(md.label)} is a snapshot.</b> The monthly figure is the number at the end of the period, so it equals the latest weekly value. Nothing is added up.</div>`;
-    h += `<table class="mini"><tr><th></th><th>Actual</th><th>Goal</th></tr>`;
-    if (!bd.snapshot) h += bd.parts.map(p => `<tr><td>Week of ${U.fmt(U.weekStart(p.date))}</td><td>${p.wa}</td><td>${p.wg}</td></tr>`).join('');
-    h += `<tr class="me"><td>This week (${U.isDate(e.date) ? U.fmt(U.weekStart(e.date)) : '?'})</td><td>${bd.thisWk.wa}</td><td>${bd.thisWk.wg}</td></tr>`;
-    h += `<tr class="tot"><td>${bd.snapshot ? 'Calculated monthly' : 'Calculated monthly (sum)'}</td><td>${bd.ma}</td><td>${bd.mg}</td></tr>`;
-    h += `<tr class="ent"><td>Entered monthly</td><td>${entered('ma')}</td><td>${entered('mg')}</td></tr></table>`;
+    h += `<table class="mini"><tr><th></th><th>Actual</th><th>Weekly goal</th></tr>`;
+    if (!bd.snapshot) h += bd.parts.map(p => `<tr><td>Week of ${wkEnd(p.date)}</td><td>${p.wa}</td><td>${p.wg}</td></tr>`).join('');
+    h += `<tr class="me"><td>This week (${U.isDate(e.date) ? wkEnd(e.date) : '?'})</td><td>${bd.thisWk.wa}</td><td>${bd.thisWk.wg}</td></tr>`;
+    h += `<tr class="tot"><td>${bd.snapshot ? 'Calculated monthly actual' : 'Calculated monthly actual (sum)'}</td><td>${bd.ma}</td><td>—</td></tr>`;
+    h += `<tr class="ent"><td>Entered monthly (goal as reported)</td><td>${entered('ma')}</td><td>${entered('mg')}</td></tr></table>`;
     if (!bd.snapshot) h += `<p class="note">${bd.parts.length} earlier submitted week${bd.parts.length === 1 ? '' : 's'} found this month for ${esc(e.ward || 'this ward')}.</p>`;
     if (!locked(e)) h += `<menu><button class="btn btn-primary" onclick="NS._useRow('${esc(md.key)}')">Use calculated values</button></menu>`;
     return h;
@@ -278,7 +283,7 @@
       <div class="t-mute" style="font-size:12px;margin-bottom:8px">Bars: weekly actual (teal = this week). Amber ticks: weekly goal.</div>
       <table class="mini"><tr><th>Week of</th><th>Weekly A</th><th>Weekly G</th><th>Monthly A</th><th>Monthly G</th></tr>
       <tr class="me"><td>This week</td><td>${esc(e.metrics[k].wa) || '—'}</td><td>${esc(e.metrics[k].wg) || '—'}</td><td>${esc(e.metrics[k].ma) || '—'}</td><td>${esc(e.metrics[k].mg) || '—'}</td></tr>`;
-    h += rows.map(r => `<tr><td>${U.fmt(U.weekStart(r.date))}</td><td>${esc(r.metrics[k].wa)}</td><td>${esc(r.metrics[k].wg)}</td><td>${esc(r.metrics[k].ma)}</td><td>${esc(r.metrics[k].mg)}</td></tr>`).join('');
+    h += rows.map(r => `<tr><td>${wkEnd(r.date)}</td><td>${esc(r.metrics[k].wa)}</td><td>${esc(r.metrics[k].wg)}</td><td>${esc(r.metrics[k].ma)}</td><td>${esc(r.metrics[k].mg)}</td></tr>`).join('');
     return h + '</table>' + (rows.length ? '' : '<p class="note">No submitted history found for this ward in the last 13 weeks.</p>');
   }
 
@@ -342,14 +347,14 @@
     $('submitBtn').onclick = async () => {
       const pend = S.entries.filter(e => !locked(e));
       const warns = pend.flatMap(e => S.results[e.id].filter(i => i.level === 'warning').map(i => `<li>${esc(label(e))}: ${esc(i.msg)}</li>`));
-      const msg = `Submit <b>${pend.length}</b> entr${pend.length === 1 ? 'y' : 'ies'} for the week of ${U.fmt(S.week)}? They will be locked.` +
+      const msg = `Submit <b>${pend.length}</b> entr${pend.length === 1 ? 'y' : 'ies'} for the week of ${wkEnd(S.week)}? They will be locked.` +
         (warns.length ? `<p>${warns.length} warning(s) will be submitted as they are:</p><ul style="max-height:200px;overflow:auto;padding-left:18px">${warns.join('')}</ul>` : '');
       if (!(await confirmDlg('Submit week', msg, 'Submit'))) return;
       try { await NS.api.submitWeek({ zoneId: S.zoneId, weekStart: S.week, ids: pend.map(e => e.id) }); await loadWeek(); }
       catch (err) { alert('Submit failed: ' + err.message); }
     };
     $('unlockBtn').onclick = async () => {
-      if (!(await confirmDlg('Unlock week', 'Make this week’s submitted numbers editable again? (The backend should require a reason and write an audit log.)', 'Unlock', true))) return;
+      if (!(await confirmDlg('Unlock week', 'Make this week’s submitted key indicators editable again? (The backend should require a reason and write an audit log.)', 'Unlock', true))) return;
       await NS.api.unlockWeek({ zoneId: S.zoneId, weekStart: S.week, reason: '' }); await loadWeek();
     };
   }

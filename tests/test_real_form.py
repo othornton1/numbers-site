@@ -100,3 +100,21 @@ def test_portal_entries_carry_the_check_and_a_mismatch_is_a_warning():
         w = [i for i in validate(bad, {"structure": st, "zoneId": "demo-zone-a", "weekStart": WEEK, "weekEnd": add_days(WEEK, 6)}) if i["field"] == "email"]
         assert len(w) == 1 and w[0]["level"] == "warning" and "someone.else@example.invalid" in w[0]["msg"]
         assert not [e for e in es if e.get("formEmailCheck") in ("area", "missionary")][0:0]
+
+
+def test_monthly_goal_is_never_calculated_from_weekly_goals():
+    from numbers_site.validation import breakdown, validate
+    hist = [{"id": "h1", "area": "A", "ward": "W", "date": "2026-11-04", "status": "submitted", "metrics": {"NPBT": {"wa": "2", "wg": "5", "ma": "2", "mg": "30"}}}]
+    entry = {"id": "e", "area": "A", "ward": "W", "date": "2026-11-11", "metrics": {m["key"]: {"wa": "1", "wg": "5", "ma": "3", "mg": "99"} for m in __import__("numbers_site.forms", fromlist=["METRICS"]).METRICS}}
+    b = breakdown(entry, hist, "NPBT")
+    assert b["ma"] == 3 and "mg" not in b                                          # the actual is a running total; the goal is what the area reported
+    st = {"zones": [{"id": "z", "name": "Z", "areas": [{"name": "A", "wards": ["W"]}]}], "stakes": []}
+    issues = validate(entry, {"structure": st, "zoneId": "z", "weekStart": "2026-11-09", "weekEnd": "2026-11-15", "history": hist})
+    assert not [i for i in issues if i["field"].endswith(".mg") and i["level"] == "warning"]    # 99 vs 35 (sum of weekly goals) is not questioned
+
+
+def test_contact_details_come_from_the_settings():
+    with client(contact_email="help@example.invalid", contact_phone="+1 555 0100") as c:
+        assert c.get("/api/config").json()["contact"] == {"email": "help@example.invalid", "phone": "+1 555 0100"}
+    with client() as c:
+        assert c.get("/api/config").json()["contact"] == {"email": "", "phone": ""}

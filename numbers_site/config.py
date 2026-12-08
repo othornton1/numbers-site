@@ -33,8 +33,10 @@ class Settings(BaseSettings):
     forwarded_allow_ips: str = "127.0.0.1"   # reverse proxies whose X-Forwarded-* headers we trust
     debug: bool = False
     debug_endpoints: bool | None = None      # defaults to DEBUG
-    site_name: str = "Mission numbers"
-    site_subtitle: str = "Weekly statistics: entry, validation and history, in one place."
+    site_name: str = "Mission key indicators"
+    site_subtitle: str = "Weekly key indicators: review, correct and submit, with the history alongside."
+    contact_email: str = ""                   # shown by the "Report a problem / request a feature" button
+    contact_phone: str = ""
     time_zone: str = "America/Los_Angeles"
     week_starts_on: int = 1                   # 0 = Sunday, 1 = Monday
 

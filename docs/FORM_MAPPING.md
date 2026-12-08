@@ -18,7 +18,7 @@ Questions are always found by **title** (capitals and extra spaces ignored), nev
 | top-level `email` | the address the form was submitted from (shown in the portal, checked against the area, see below) |
 | everything else (`Service Hours`, `Lessons`, `MPL in person or over video-call`, `Do you have friend baptismal updates this week?`) | not used |
 
-The monthly numbers now come from the form. The portal still recalculates them from the submitted history and flags any difference.
+The monthly numbers come from the form. The portal recalculates the monthly **actual** (earlier submitted weeks of the month + this week; a snapshot metric equals this week) and flags a difference. The monthly **goal** is never calculated from the weekly goals: it is whatever the area reported (only checked to be at least the weekly goal).
 
 ## Which submissions are read
 `WEEKLY_FORM_TYPE` (default `weekly_numbers`) is matched against the payload's `form_type`; `WEEKLY_FORM_ID` is an optional extra filter on `form_id`.

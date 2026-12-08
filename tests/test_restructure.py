@@ -84,7 +84,7 @@ def submit_one(site, zone, entry):
     hist = [x for x in site.c.get(f"/api/zones/{site.zone(zone)}/entries?from={add_days(WEEK, -91)}&to={add_days(WEEK, -1)}").json() if x["status"] == "submitted"]
     metrics = json.loads(json.dumps(entry["metrics"]))
     for m in METRICS:
-        b = breakdown(entry, hist, m["key"]); metrics[m["key"]]["ma"], metrics[m["key"]]["mg"] = str(b["ma"]), str(b["mg"])
+        b = breakdown(entry, hist, m["key"]); metrics[m["key"]]["ma"], metrics[m["key"]]["ma"] = str(b["ma"])
     r = site.c.put(f"/api/entries/{entry['id']}", json={**{k: entry[k] for k in ("area", "ward", "date", "notes")}, "metrics": metrics}); assert r.status_code == 200, r.text
     r = site.c.post(f"/api/zones/{site.zone(zone)}/weeks/{WEEK}/submit", json={"ids": [entry["id"]]})
     assert r.status_code == 200, r.text

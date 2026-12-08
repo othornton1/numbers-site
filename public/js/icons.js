@@ -2,6 +2,8 @@
 window.NS = window.NS || {};
 NS.icons = (() => {
   const P = {
+    mail: '<rect x="3" y="5" width="18" height="14"/><path d="M3.5 6l8.5 7 8.5-7"/>',
+    phone: '<path d="M6 3h4l1.5 5-2.5 1.5a11 11 0 0 0 5.5 5.5L16 12.5l5 1.5v4a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z"/>',
     back: '<circle cx="12" cy="12" r="10.5"/><path d="M13.5 7.5 9 12l4.5 4.5M9 12h7.5"/>',
     chevL: '<path d="M14.5 5 7.5 12l7 7"/>',
     chevR: '<path d="M9.5 5l7 7-7 7"/>',

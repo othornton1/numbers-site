@@ -1,24 +1,25 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Numbers</title><link rel="icon" type="image/svg+xml" href="img/favicon.svg"><link rel="stylesheet" href="css/styles.css"></head>
+<title>Key Indicators</title><link rel="icon" type="image/svg+xml" href="img/favicon.svg"><link rel="stylesheet" href="css/styles.css"></head>
 <body>
-<nav class="nav"><a class="brand" href="./"><span class="logo" role="img" aria-label="Mission logo"></span>Numbers</a>
-  <a class="lnk on" href="./">Home</a><a class="lnk" href="portal/">Zone Leader Portal</a><span class="grow"></span>
-  <span class="u"><span class="ic" data-icon="user"></span><span id="who">not signed in</span></span></nav>
-<header class="hero"><span class="logo" aria-hidden="true"></span><div class="in"><h1 data-site="siteName">Mission numbers</h1>
-  <p data-site="siteSubtitle">Weekly statistics: entry, validation and history, in one place.</p>
-  <a class="btn btn-primary" href="portal/">Open the Zone Leader Portal</a></div></header>
-<main class="cards">
-  <div class="card"><div class="hd"><span class="ic" data-icon="grid"></span>Zone Leader Portal</div>
-    <div class="bd">Review, correct and submit the weekly numbers reported by the areas in your zone.</div>
-    <div class="ft"><a class="btn btn-outline" href="portal/">Open</a></div></div>
-  <div class="card soon"><div class="hd"><span class="ic" data-icon="history"></span>Historical explorer</div>
-    <div class="bd">Browse submitted numbers by zone, area, stake and ward over time.</div><div class="ft"><span class="badge">Planned</span></div></div>
-  <div class="card soon"><div class="hd"><span class="ic" data-icon="chart"></span>Reports</div>
-    <div class="bd">Key-indicator reports per stake and for the whole mission.</div><div class="ft"><span class="badge">Planned</span></div></div>
-  <div class="card soon"><div class="hd"><span class="ic" data-icon="gear"></span>Admin</div>
-    <div class="bd">Manage zones, areas, wards and zone leader access.</div><div class="ft"><span class="badge">Planned</span></div></div>
+<nav class="nav"><a class="brand" href="./"><span class="logo" role="img" aria-label="Mission logo"></span>Key Indicators</a><span class="grow"></span>
+  <span class="u"><span class="ic" data-icon="user"></span><span id="who"></span></span></nav>
+<header class="hero"><span class="logo" aria-hidden="true"></span><div class="in"><h1 data-site="siteName">Mission key indicators</h1>
+  <p data-site="siteSubtitle">Weekly key indicators: review, correct and submit, with the history alongside.</p>
+  <a class="btn btn-primary" id="go" href="portal/">Zone leader portal</a></div></header>
+<main class="steps">
+  <div class="step"><span class="n">1</span><div><b>Review</b><span>Each area reports through the weekly form. Open your zone to see every area and ward in one table.</span></div></div>
+  <div class="step"><span class="n">2</span><div><b>Correct</b><span>Checks flag anything that looks off, and the history for each ward is one click away.</span></div></div>
+  <div class="step"><span class="n">3</span><div><b>Submit</b><span>Submit the week when it looks right. It locks, and stays in the history.</span></div></div>
 </main>
-<div class="foot">Numbers</div>
-<script src="js/config.js"></script><script src="js/util.js"></script><script src="js/transform.js"></script><script src="js/mock-data.js"></script><script src="js/api.js"></script><script src="js/icons.js"></script>
-<script>NS.icons.hydrate();NS.api.getSession().then(s=>{const w=document.getElementById('who');if(s)w.textContent=s.email+(s.master?' (master)':'');else w.innerHTML='<a href="login/" style="color:#4dd0e1">Sign in</a>'})</script>
+<div class="foot"><span data-site="siteName">Key indicators</span><button class="linkbtn" id="help">Report a problem / request a feature</button></div>
+<script src="js/config.js"></script><script src="js/util.js"></script><script src="js/transform.js"></script><script src="js/mock-data.js"></script><script src="js/api.js"></script><script src="js/icons.js"></script><script src="js/contact.js"></script>
+<script>
+NS.icons.hydrate();
+document.getElementById('help').onclick = () => NS.contact.open();
+NS.api.getSession().then(s => {                      // one way into the portal; the label just says what will happen
+  const w = document.getElementById('who'), go = document.getElementById('go');
+  if (s) { w.textContent = s.name || s.email; go.textContent = 'Open the zone leader portal'; }
+  else { go.textContent = 'Sign in to the zone leader portal'; w.innerHTML = ''; }
+});
+</script>
 </body></html>

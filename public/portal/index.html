@@ -1,10 +1,10 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Zone leader portal · Numbers</title><link rel="icon" type="image/svg+xml" href="../img/favicon.svg"><link rel="stylesheet" href="../css/styles.css"></head>
+<title>Zone leader portal · Key Indicators</title><link rel="icon" type="image/svg+xml" href="../img/favicon.svg"><link rel="stylesheet" href="../css/styles.css"></head>
 <body class="portal">
-<nav class="nav"><a class="brand" href="../"><span class="logo" role="img" aria-label="Mission logo"></span>Numbers</a>
-  <a class="lnk" href="../">Home</a><a class="lnk on" href="./">Zone Leader Portal</a><span class="grow"></span>
+<nav class="nav"><a class="brand" href="../"><span class="logo" role="img" aria-label="Mission logo"></span>Key Indicators</a>
+  <a class="lnk" href="../">Home</a><a class="lnk on" href="./">Zone leader portal</a><span class="grow"></span>
   <span class="u"><span class="ic" data-icon="user"></span><span id="who"></span></span>
-  <a class="btn btn-so" id="logout" href="#">Sign out</a></nav>
+  <button class="navq" id="helpBtn" title="Report a problem / request a feature" aria-label="Report a problem or request a feature">?</button><a class="btn btn-so" id="logout" href="#">Sign out</a></nav>
 <div class="toolbar">
   <select id="zoneSel" title="Zone"></select>
   <span class="group">
@@ -15,7 +15,7 @@
   <span id="wkBadge" class="pill"></span><span id="modeBadge" class="pill dbg" hidden></span>
   <span class="spacer"></span>
   <button class="btn btn-link" id="resetDemo" title="Mock mode only">Reset demo data</button>
-  <button class="btn btn-secondary" id="unlockBtn" title="Make submitted numbers editable again"><span class="ic" data-icon="unlock"></span>Unlock week</button>
+  <button class="btn btn-secondary" id="unlockBtn" title="Make submitted key indicators editable again"><span class="ic" data-icon="unlock"></span>Unlock week</button>
   <button class="btn btn-outline-danger" id="delBtn" title="Delete this entry"><span class="ic" data-icon="trash"></span>Delete entry</button>
   <button class="btn btn-primary" id="submitBtn"><span class="ic" data-icon="check"></span><span id="submitTxt">Submit week</span></button>
 </div>
@@ -41,7 +41,7 @@
   <h3 id="inTitle"></h3><div class="sub" id="inSub"></div>
   <div class="pivot" id="inPivot"><button data-p="calc">Calculated</button><button data-p="hist">History</button></div>
   <div id="inBody"></div></div></dialog>
-<script src="../js/config.js"></script><script src="../js/util.js"></script><script src="../js/icons.js"></script><script src="../js/transform.js"></script>
+<script src="../js/config.js"></script><script src="../js/util.js"></script><script src="../js/icons.js"></script><script src="../js/contact.js"></script><script src="../js/transform.js"></script>
 <script src="../js/mock-data.js"></script><script src="../js/api.js"></script><script src="../js/validation.js"></script>
 <script src="../js/portal.js"></script>
 </body></html>

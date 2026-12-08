@@ -44,9 +44,9 @@ def breakdown(entry: dict, history: list[dict], key: str) -> dict:
         parts = [{"date": h["date"], "wa": _val((h["metrics"].get(key) or {}).get("wa")),
                   "wg": _val((h["metrics"].get(key) or {}).get("wg"))} for h in sel]
     if m.get("snapshot"):
-        return {"snapshot": True, "parts": [], "thisWk": this_wk, "ma": this_wk["wa"], "mg": this_wk["wg"]}
+        return {"snapshot": True, "parts": [], "thisWk": this_wk, "ma": this_wk["wa"]}
     return {"snapshot": False, "parts": parts, "thisWk": this_wk,
-            "ma": sum(p["wa"] for p in parts) + this_wk["wa"], "mg": sum(p["wg"] for p in parts) + this_wk["wg"]}
+            "ma": sum(p["wa"] for p in parts) + this_wk["wa"]}      # the monthly GOAL is never calculated: it is what the area reported
 
 
 def validate(entry: dict, ctx: dict) -> list[dict]:
@@ -111,7 +111,4 @@ def validate(entry: dict, ctx: dict) -> list[dict]:
                     else f"does not match calculated {c['ma']} (submitted weeks this month + this week)")
             if ok["ma"] and ma != c["ma"]:
                 add("warning", f"{k}.ma", f"{label}: monthly actual {ma} {what}.")
-            if ok["mg"] and mg != c["mg"]:
-                goal = f"should equal this week's goal ({c['mg']})" if snap else f"does not match calculated {c['mg']}"
-                add("warning", f"{k}.mg", f"{label}: monthly goal {mg} {goal}.")
     return out

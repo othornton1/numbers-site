@@ -55,7 +55,7 @@ async def ready(request: Request):
 @router.get("/config")
 async def config(request: Request):
     s = _cfg(request)
-    return {"siteName": s.site_name, "siteSubtitle": s.site_subtitle, "dataSource": request.app.state.source.name, "authMode": s.auth_mode,
+    return {"siteName": s.site_name, "siteSubtitle": s.site_subtitle, "contact": {"email": s.contact_email, "phone": s.contact_phone}, "dataSource": request.app.state.source.name, "authMode": s.auth_mode,
             "debug": s.debug, "structureSource": request.app.state.structure.mode, "timeZone": s.time_zone, "weekStartsOn": s.week_starts_on,
             **s.metrics_config}
 

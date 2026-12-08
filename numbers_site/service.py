@@ -277,7 +277,7 @@ class Service:
                     f = self._with_ids(f, structure)
                     tmp = {**e, **f}
                     for m in METRICS:
-                        b = validation.breakdown(tmp, hist, m["key"]); f["metrics"][m["key"]]["ma"] = str(b["ma"]); f["metrics"][m["key"]]["mg"] = str(b["mg"])
+                        b = validation.breakdown(tmp, hist, m["key"]); f["metrics"][m["key"]]["ma"] = str(b["ma"]);
                     await self._db(self.store.patch, e["id"], {"fields": f, "status": "submitted", "submittedBy": "fake.seed", "submittedAt": ws + "T20:00:00Z"})
                     hist.append({**tmp, **f, "status": "submitted"})
 

@@ -26,11 +26,11 @@ NS.validation = (() => {
         .sort((a, b) => a.date.localeCompare(b.date))
         .map(h => ({ date: h.date, wa: val(h.metrics[key]?.wa), wg: val(h.metrics[key]?.wg) }));
     }
-    if (m.snapshot) return { snapshot: true, parts: [], thisWk, ma: thisWk.wa, mg: thisWk.wg };
+    if (m.snapshot) return { snapshot: true, parts: [], thisWk, ma: thisWk.wa };
     return { snapshot: false, parts, thisWk,
-      ma: parts.reduce((s, p) => s + p.wa, 0) + thisWk.wa, mg: parts.reduce((s, p) => s + p.wg, 0) + thisWk.wg };
+      ma: parts.reduce((s, p) => s + p.wa, 0) + thisWk.wa };      // the monthly GOAL is never calculated: it is whatever the area reported
   }
-  const computedMonthly = (entry, history, key) => { const b = breakdown(entry, history, key); return { ma: b.ma, mg: b.mg }; };
+  const computedMonthly = (entry, history, key) => ({ ma: breakdown(entry, history, key).ma });
 
   function validate(entry, ctx) {
     const out = [], add = (level, field, msg) => out.push({ level, field, msg });
@@ -71,7 +71,6 @@ NS.validation = (() => {
         const c = breakdown(entry, history, k);
         const what = m.snapshot ? `should equal this week's value (${c.ma}); ${m.label} is a snapshot, not a total` : `does not match calculated ${c.ma} (submitted weeks this month + this week)`;
         if (ok('ma') && ma !== c.ma) add('warning', `${k}.ma`, `${m.label}: monthly actual ${ma} ${what}.`);
-        if (ok('mg') && mg !== c.mg) add('warning', `${k}.mg`, `${m.label}: monthly goal ${mg} ${m.snapshot ? `should equal this week's goal (${c.mg})` : `does not match calculated ${c.mg}`}.`);
       }
     }
     return out;

@@ -39,7 +39,6 @@
 - [ ] Missing-report check (areas/wards with no entry this week); week-over-week anomaly checks
 - [ ] Concurrent-edit protection; saving indicator; undo
 - [ ] Zone summary/totals and CSV export
-- [ ] Mobile polish; keyboard shortcuts (copy/paste ranges); accessibility pass
 - [ ] keyboard shortcuts (copy/paste ranges); accessibility pass
 - [ ] Inserting new logo (ask user)
 - [ ] Add email of whoever submitted report to the top of the ZL portal (warning flag for mismatch)

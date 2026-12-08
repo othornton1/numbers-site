@@ -70,7 +70,7 @@ const history = [
 ];
 const clean = () => ({ id: 'e1', area: 'Demo Area A2', ward: 'Demo Ward 2', date: '2026-11-26', notes: '', source: 'form', status: 'pending', zoneId,
   metrics: mkMetrics(m => ({ wa: '3', wg: '4', ma: '0', mg: '0' })) });
-const cleanWithMonthly = () => { const e = clean(); for (const m of M) { const b = NS.validation.breakdown(e, history, m.key); e.metrics[m.key].ma = String(b.ma); e.metrics[m.key].mg = String(b.mg); } return e; };
+const cleanWithMonthly = () => { const e = clean(); for (const m of M) { const b = NS.validation.breakdown(e, history, m.key); e.metrics[m.key].ma = String(b.ma); } return e; };
 const sib = (area, ward) => ({ id: 'e2', area, ward, date: '2026-11-25', status: 'pending', metrics: clean().metrics });
 const cases = [];
 const add = (name, entry, siblings = [], hst = history, zid = zoneId, ws = weekStart, we = weekEnd) => cases.push({ name, entry: J(entry), ctx: { zoneId: zid, weekStart: ws, weekEnd: we, siblings: J(siblings), history: J(hst) } });

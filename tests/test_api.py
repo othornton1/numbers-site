@@ -90,7 +90,7 @@ def test_edit_lock_submit_unlock_flow():
             if not e["ward"]:
                 e["ward"] = next(a for a in st["areas"] if a["name"] == e["area"])["wards"][0]
             for m in METRICS:
-                b = validation.breakdown(e, hist, m["key"]); e["metrics"][m["key"]]["ma"], e["metrics"][m["key"]]["mg"] = str(b["ma"]), str(b["mg"])
+                b = validation.breakdown(e, hist, m["key"]); e["metrics"][m["key"]]["ma"] = str(b["ma"])
             assert c.put(f"/api/entries/{e['id']}", json=e).status_code == 200
         ids = [e["id"] for e in entries(c)]
         ok = c.post(f"/api/zones/demo-zone-a/weeks/{WEEK}/submit", json={"ids": ids})
