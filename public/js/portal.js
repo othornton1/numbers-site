@@ -60,8 +60,17 @@
 
   function validateAll() {
     const ctx = { structure: S.structure, zoneId: S.zoneId, weekStart: S.week, weekEnd: weekEnd(), siblings: S.entries, history: S.history };
-    S.results = {}; S.entries.forEach(e => S.results[e.id] = locked(e) ? [] : V.validate(e, ctx));
+    S.results = {}; S.muted = {};
+    S.entries.forEach(e => {
+      const all = locked(e) ? [] : V.validate(e, ctx);
+      S.results[e.id] = all.filter(i => !dismissed(e, i)); S.muted[e.id] = all.filter(i => dismissed(e, i));      // dismissed warnings drop out of counts, flags and the submit list
+    });
   }
+  // A warning can be dismissed; that lasts until the browser session ends (sessionStorage). The key includes the message, so a changed value raises it again.
+  const dkey = (e, i) => `${e.id}|${i.field}|${i.msg}`;
+  const loadDismissed = () => { try { return new Set(JSON.parse(sessionStorage.getItem('ki.dismissed') || '[]')); } catch (x) { return new Set(); } };
+  const saveDismissed = () => { try { sessionStorage.setItem('ki.dismissed', JSON.stringify([...S.dismissedKeys])); } catch (x) { /* storage unavailable: dismissals last until reload */ } };
+  const dismissed = (e, i) => i.level === 'warning' && (S.dismissedKeys || (S.dismissedKeys = loadDismissed())).has(dkey(e, i));
   const lvl = e => { const r = S.results[e.id] || []; return locked(e) ? 'lock' : r.some(i => i.level === 'error') ? 'err' : r.length ? 'warn' : 'ok'; };
   const count = (e, l) => (S.results[e.id] || []).filter(i => i.level === l).length;
 
@@ -164,8 +173,9 @@
     if (locked(e)) { $('panel').innerHTML = `<div class="hd">Problems</div><div class="prob lock static">${ic('lock')}<span>Submitted by ${esc(e.submittedBy || '?')} on ${esc((e.submittedAt || '').slice(0, 10))}. Locked.</span></div>`; return; }
     const r = S.results[e.id], ne = count(e, 'error'), nw = count(e, 'warning');
     $('panel').innerHTML = `<div class="hd">Problems ${ne ? `<span class="cnt">${ne}</span>` : ''}${nw ? `<span class="cnt w">${nw}</span>` : ''}${!r.length ? '<span class="cnt z">0</span>' : ''}</div>` +
-      (r.length ? r.map(i => `<button class="prob ${i.level}" data-field="${esc(i.field)}">${ic(i.level === 'error' ? 'error' : 'warn')}<span>${esc(i.msg)}</span></button>`).join('')
-        : `<div class="prob ok static">${ic('check')}<span>No problems found.</span></div>`);
+      (r.length ? r.map(i => `<button class="prob ${i.level}" data-field="${esc(i.field)}">${ic(i.level === 'error' ? 'error' : 'warn')}<span>${esc(i.msg)}</span>${i.level === 'warning' ? `<span class="dis" data-dis="${esc(dkey(e, i))}" title="Hide this warning until you sign out or close the browser">Dismiss</span>` : ''}</button>`).join('')
+        : `<div class="prob ok static">${ic('check')}<span>${(S.muted[e.id] || []).length ? 'No open problems.' : 'No problems found.'}</span></div>`)
+      + ((S.muted[e.id] || []).length ? `<div class="dismissed">${S.muted[e.id].length} dismissed</div>` + S.muted[e.id].map(i => `<div class="prob dim">${ic('warn')}<span>${esc(i.msg)}</span><span class="dis" data-undis="${esc(dkey(e, i))}">Restore</span></div>`).join('') : '');
   }
 
   function applyMarks() {
@@ -291,6 +301,8 @@
   function bind() {
     $('list').onclick = ev => { const b = ev.target.closest('.item'); if (b) { S.sel = b.dataset.id; S.cell = null; S.prop = null; renderAll(); } };
     $('panel').onclick = ev => {
+      const d = ev.target.closest('[data-dis],[data-undis]');
+      if (d) { S.dismissedKeys = S.dismissedKeys || loadDismissed(); if (d.dataset.dis) S.dismissedKeys.add(d.dataset.dis); else S.dismissedKeys.delete(d.dataset.undis); saveDismissed(); refresh(); return; }
       const b = ev.target.closest('.prob[data-field]'); if (!b) return; const f = b.dataset.field;
       const el = f.includes('.') ? cellInput(...f.split('.')) : document.querySelector(`#props [data-h="${f}"]`);
       if (el) { el.focus(); if (el.select) el.select(); }

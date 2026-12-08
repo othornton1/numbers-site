@@ -100,11 +100,11 @@ def validate(entry: dict, ctx: dict) -> list[dict]:
             elif wa > m["softMax"]:
                 add("warning", f"{k}.wa", f"{label}: weekly actual {wa} is unusually high (>{m['softMax']}). Confirm with the area.")
             if not snap and ok["ma"] and ma < wa:
-                add("error", f"{k}.ma", f"{label}: monthly actual ({ma}) cannot be less than weekly actual ({wa}).")
+                add("warning", f"{k}.ma", f"{label}: monthly actual ({ma}) is less than weekly actual ({wa}).")
             if ok["wg"] and wg == 0 and wa > 0:
                 add("warning", f"{k}.wg", f"{label}: weekly goal is 0 but actual is {wa}.")
         if not snap and ok["wg"] and ok["mg"] and mg < wg:
-            add("error", f"{k}.mg", f"{label}: monthly goal ({mg}) is less than weekly goal ({wg}).")
+            add("warning", f"{k}.mg", f"{label}: monthly goal ({mg}) is less than weekly goal ({wg}).")
         if area and ward and is_date(date) and ok["wa"]:
             c = breakdown(entry, history, k)
             what = (f"should equal this week's value ({c['ma']}); {label} is a snapshot, not a total" if snap
