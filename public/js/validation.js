@@ -63,7 +63,7 @@ NS.validation = (() => {
       if (ok('wa')) {
         if (wa > m.hardMax) add('error', `${k}.wa`, `${m.label}: weekly actual ${wa} is above the plausible maximum (${m.hardMax}).`);
         else if (wa > m.softMax) add('warning', `${k}.wa`, `${m.label}: weekly actual ${wa} is unusually high (>${m.softMax}). Confirm with the area.`);
-        if (!m.snapshot && ok('ma') && ma < wa) add('warning', `${k}.ma`, `${m.label}: monthly actual (${ma}) is less than weekly actual (${wa}).`);
+        if (!m.snapshot && ok('ma') && ma < wa) add('error', `${k}.ma`, `${m.label}: monthly actual (${ma}) cannot be less than weekly actual (${wa}).`);
         if (ok('wg') && wg === 0 && wa > 0) add('warning', `${k}.wg`, `${m.label}: weekly goal is 0 but actual is ${wa}.`);
       }
       if (!m.snapshot && ok('wg') && ok('mg') && mg < wg) add('warning', `${k}.mg`, `${m.label}: monthly goal (${mg}) is less than weekly goal (${wg}).`);

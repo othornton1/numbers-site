@@ -174,6 +174,7 @@ def test_config_problems():
     assert "GATEWAY_SECRET" in msgs and "SECRET_KEY" in msgs and "SESSION_HTTPS_ONLY" in msgs
     assert any("'none'" in p for p in settings(auth_mode="gateway", gateway_algorithms="none,HS256", gateway_secret=SECRET, secret_key="s" * 40).problems())
     assert any("PUBLIC_KEY" in p for p in settings(auth_mode="gateway", gateway_algorithms="RS256", secret_key="s" * 40).problems())
-    ok = settings(auth_mode="gateway", gateway_secret=SECRET, secret_key="s" * 40, session_https_only=True, debug=False, gateway_login_url=LOGIN)
+    ok = settings(auth_mode="gateway", gateway_secret=SECRET, secret_key="s" * 40, session_https_only=True, debug=False, gateway_login_url=LOGIN,
+                  data_source="postgres", database_url="postgresql://u@h/d", db_schema="s", db_table="t")
     assert ok.problems() == []
     with pytest.raises(ConfigError): create_app(settings(auth_mode="cloudflare"))

@@ -25,6 +25,7 @@ from .directory import FakeDirectory, PgDirectory
 from .graph import PgGraph
 from .service import Service
 from .sources import make_source
+from .pgstore import PgStore
 from .store import Store
 from .structure import StructureProvider
 
@@ -47,7 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     except MappingError as e:
         raise ConfigError(f"Form mapping problem: {e}")
     source = make_source(s)
-    store = Store(s.store_file)
+    store = PgStore(s) if s.store_kind == "postgres" else Store(s.store_file)
     structure = StructureProvider(s, PgGraph(s, source) if s.data_source == "postgres" else None)
     if s.data_source == "postgres":
         directory = PgDirectory(s, source)
@@ -61,7 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         await service.ensure_ready()
         log.info("numbers-site %s up: data=%s structure=%s auth=%s debug=%s store=%s", __version__, source.name, structure.mode, s.auth_mode, s.debug,
-                 "memory" if store.memory else s.store_file)
+                 "postgres" if s.store_kind == "postgres" else ("memory" if store.memory else s.store_file))
         yield
         await service.shutdown()
 

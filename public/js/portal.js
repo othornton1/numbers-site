@@ -27,11 +27,9 @@
   /* ---------- load ---------- */
   async function init() {
     NS.icons.hydrate();
-    $('helpBtn').onclick = () => NS.contact.open();
-    $('logout').onclick = async ev => { ev.preventDefault(); const r = await NS.api.logout(); location.href = r?.redirect || NS.config.loginUrl; };
     S.user = await NS.api.getSession();
     if (!S.user) { setTimeout(() => { location.href = `${NS.config.loginUrl}?next=${encodeURIComponent(location.pathname)}`; }, 50); $('grid').innerHTML = `<div class="hintline">You are not signed in. <a href="${esc(NS.config.loginUrl)}?next=${encodeURIComponent(location.pathname)}">Sign in</a></div>`; return; }
-    $('who').textContent = S.user.email + (S.user.master ? ' (master)' : '');
+    NS.nav.mount(S.user);
     const mb = $('modeBadge'); mb.hidden = false;
     mb.textContent = NS.server ? `${NS.server.debug ? 'Debug · ' : ''}${NS.server.dataSource} data · ${NS.server.authMode} auth` : 'Browser mock data';
     S.structure = await NS.api.getStructure();

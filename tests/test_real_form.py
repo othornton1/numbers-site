@@ -120,7 +120,7 @@ def test_contact_details_come_from_the_settings():
         assert c.get("/api/config").json()["contact"] == {"email": "", "phone": ""}
 
 
-def test_monthly_below_weekly_is_a_warning_not_an_error():
+def test_monthly_actual_below_weekly_is_an_error_but_the_goal_is_only_a_warning():
     from numbers_site.forms import METRICS
     from numbers_site.validation import validate
     m = {k["key"]: {"wa": "5", "wg": "5", "ma": "9", "mg": "9"} for k in METRICS}
@@ -128,4 +128,4 @@ def test_monthly_below_weekly_is_a_warning_not_an_error():
     st = {"zones": [{"id": "z", "name": "Z", "areas": [{"name": "A", "wards": ["W"]}]}], "stakes": []}
     got = {(i["field"], i["level"]) for i in validate({"id": "e", "area": "A", "ward": "W", "date": "2026-11-11", "metrics": m},
                                                       {"structure": st, "zoneId": "z", "weekStart": "2026-11-09", "weekEnd": "2026-11-15", "history": []})}
-    assert ("NPBT.ma", "warning") in got and ("NPBT.mg", "warning") in got and not [g for g in got if g[0].startswith("NPBT") and g[1] == "error"]
+    assert ("NPBT.ma", "error") in got and ("NPBT.mg", "warning") in got and ("NPBT.mg", "error") not in got

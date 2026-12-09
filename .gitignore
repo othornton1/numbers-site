@@ -22,3 +22,4 @@ __pycache__/
 *.db-shm
 node_modules/
 docs/AUTH.md
+schema.sql

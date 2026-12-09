@@ -141,13 +141,13 @@ def test_removed_wards_and_areas_stay_in_the_history_under_their_old_names():
 def test_entries_nobody_has_seen_yet_are_recorded_before_the_structure_changes():
     with Site() as s:
         src = s.app.state.source
-        new = json.loads(json.dumps(src.rows[-1]["payload"])); new["response_id"] = "late-1"
+        new = json.loads(json.dumps(src.rows[-1]["payload"])); new["response_id"] = "late-1"; late_row_id = "90001"
         for a in new["answers"].values():
             if a["title"] == "Pick your Ward / Branch": a["value"] = "Demo Ward 1"
             if a["title"] == "Pick your current Teaching Area": a["value"] = "Demo Area A1"
-        src.rows.append({"payload": new, "submittedAt": src.rows[-1]["submittedAt"]})
+        src.rows.append({"payload": new, "submittedAt": src.rows[-1]["submittedAt"], "id": late_row_id, "status": "received"})
         s.g.rename("Demo Ward 1", "Ward One (new)"); s.changed()                                 # the entry arrived, nobody opened it, then the rename
-        e = next(x for x in s.entries("Demo Zone A") if x["id"] == "late-1")
+        e = next(x for x in s.entries("Demo Zone A") if x["id"] == late_row_id)
         assert e["ward"] == "Ward One (new)" and e["zoneName"] == "Demo Zone A"
 
 

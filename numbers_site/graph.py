@@ -38,9 +38,13 @@ def build_structure(nodes, edges) -> dict:
 
     zones, seen_areas = [], {}
     for zid in (i for i, n in by_id.items() if n["type"] == "ZONE"):
-        area_ids = []
+        area_ids, district_of = [], {}
         for c in of_type(zid, "AREA", "DISTRICT"):               # in the zone's own order; a district contributes its areas
-            area_ids += [c] if by_id[c]["type"] == "AREA" else of_type(c, "AREA")
+            if by_id[c]["type"] == "AREA":
+                area_ids.append(c)
+            else:
+                for a_ in of_type(c, "AREA"):
+                    area_ids.append(a_); district_of[a_] = c
         areas = []
         for aid in area_ids:
             a = by_id[aid]
@@ -51,7 +55,9 @@ def build_structure(nodes, edges) -> dict:
             if a["name"].lower() in seen_areas and seen_areas[a["name"].lower()] != aid:
                 issues.append(f'area name "{a["name"]}" is used by more than one area (ids {seen_areas[a["name"].lower()]} and {aid})')
             seen_areas[a["name"].lower()] = aid
-            areas.append({"id": aid, "name": a["name"], "wards": wards, "wardIds": unit_ids})
+            d = district_of.get(aid)
+            areas.append({"id": aid, "name": a["name"], "wards": wards, "wardIds": unit_ids,
+                          "districtId": d or "", "districtName": by_id[d]["name"] if d else ""})
         zones.append({"id": zid, "name": by_id[zid]["name"], "areas": areas})
     zones.sort(key=lambda z: z["name"].lower())
 

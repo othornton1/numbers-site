@@ -96,6 +96,17 @@ class Settings(BaseSettings):
     data_source: str = "fake"                 # fake | postgres
     structure_source: str = ""                # org | file | fake
     structure_file: str = ""
+    # Where the app keeps what it creates. Outside debug this is always Postgres (see docs/schema.sql / `python -m numbers_site.dbsetup`):
+    #   reports + report_values  the zone leaders' confirmed numbers      report_drafts  edits and manual entries not yet reported
+    #   submission_placements    which ward/area each submission is in    audit_log      who did what
+    store_backend: str = ""                   # "" = postgres unless DEBUG; or sqlite (debug only) | postgres
+    database_write_url: str = ""              # connection used for those tables and for marking submissions "submitted" (default: DATABASE_URL)
+    app_schema: str = "public"
+    reports_table: str = "reports"
+    report_values_table: str = "report_values"
+    drafts_table: str = "report_drafts"
+    placements_table: str = "submission_placements"
+    audit_table: str = "audit_log"
     store_path: str = "data/private/app.db"   # SQLite file for edits/submissions/audit (":memory:" for throwaway)
     database_url: str = ""
     pghost: str = ""
@@ -107,6 +118,10 @@ class Settings(BaseSettings):
     db_pool_size: int = 4
     db_schema: str = ""
     db_table: str = ""
+    db_id_column: str = "id"                  # primary key of a submission (int8); its identity everywhere in the app
+    db_status_column: str = "processing_status"   # "received" until a zone leader reports it, then "submitted"
+    status_received: str = "received"
+    status_submitted: str = "submitted"
     db_payload_column: str = "payload"
     db_submitted_column: str = "submitted_at"
     weekly_form_type: str = "weekly_numbers"  # only submissions whose payload has this form_type are read ("" = any)
@@ -127,6 +142,12 @@ class Settings(BaseSettings):
     @property
     def users_path(self) -> Path | None:
         return _path(self.users_file)
+
+    @property
+    def store_kind(self) -> str:
+        if self.store_backend:
+            return self.store_backend
+        return "postgres" if (self.data_source == "postgres" and not self.debug) else "sqlite"
 
     @property
     def store_file(self) -> str:
@@ -191,6 +212,15 @@ class Settings(BaseSettings):
             if self.auth_mode == "debug" and self.host not in LOOPBACK and not self.allow_debug_auth_on_network:
                 p.append("Refusing to serve REAL data with debug auth on a non-loopback HOST. Keep HOST=127.0.0.1 "
                          "(use an SSH tunnel) until SSO exists, or set ALLOW_DEBUG_AUTH_ON_NETWORK=1 if you accept the risk.")
+        if self.store_backend not in ("", "sqlite", "postgres"):
+            p.append("STORE_BACKEND must be sqlite or postgres.")
+        if self.store_kind == "sqlite" and not self.debug:
+            p.append("The SQLite store is for DEBUG only: outside debug the app keeps reports, drafts and the audit log in Postgres (STORE_BACKEND=postgres).")
+        if self.store_kind == "postgres" and self.data_source != "postgres":
+            p.append("STORE_BACKEND=postgres needs DATA_SOURCE=postgres.")
+        for name in ("app_schema", "reports_table", "report_values_table", "drafts_table", "placements_table", "audit_table", "db_id_column", "db_status_column"):
+            if not _IDENT.match(getattr(self, name)):
+                p.append(f"{name.upper()} must be a plain SQL identifier (letters, digits, underscore).")
         for name in ("org_schema", "org_missionaries_table", "org_units_table", "org_email_column", "org_area_column", "org_units_id_column", "org_units_email_column",
                      "org_graph_schema", "org_node_table", "org_edge_table"):
             if not _IDENT.match(getattr(self, name)):

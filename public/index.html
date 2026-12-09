@@ -1,8 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Key Indicators</title><link rel="icon" type="image/svg+xml" href="img/favicon.svg"><link rel="stylesheet" href="css/styles.css"></head>
 <body class="page">
-<nav class="nav"><a class="brand" href="./"><span class="logo" role="img" aria-label="Mission logo"></span>Key Indicators</a><a class="lnk on" href="./">Home</a><a class="lnk" href="portal/">Zone Leader Portal</a><span class="grow"></span>
-  <span class="u"><span class="ic" data-icon="user"></span><span id="who"></span></span></nav>
+<nav class="nav"><a class="brand" href="./"><span class="logo" role="img" aria-label="Mission logo"></span>Key Indicators</a><a class="lnk on" href="./">Home</a><a class="lnk" href="portal/">Zone Leader Portal</a><span class="grow"></span><div class="navr" id="navr"></div></nav>
 <header class="hero"><span class="logo" aria-hidden="true"></span><div class="in"><h1 data-site="siteName">Mission key indicators</h1>
   <p data-site="siteSubtitle">Weekly key indicators: review, correct and submit, with the history alongside.</p>
   <a class="btn btn-primary" id="go" href="portal/">Zone leader portal</a></div></header>
@@ -12,14 +11,13 @@
   <div class="step"><span class="n">3</span><div><b>Submit</b><span>Submit the week when it looks right. It locks, and stays in the history.</span></div></div>
 </main>
 <div class="foot"><span data-site="siteName">Key indicators</span><button class="linkbtn" id="help">Report a problem / request a feature</button></div>
-<script src="js/config.js"></script><script src="js/util.js"></script><script src="js/transform.js"></script><script src="js/mock-data.js"></script><script src="js/api.js"></script><script src="js/icons.js"></script><script src="js/contact.js"></script>
+<script src="js/config.js"></script><script src="js/util.js"></script><script src="js/transform.js"></script><script src="js/mock-data.js"></script><script src="js/api.js"></script><script src="js/icons.js"></script><script src="js/contact.js"></script><script src="js/nav.js"></script>
 <script>
 NS.icons.hydrate();
 document.getElementById('help').onclick = () => NS.contact.open();
 NS.api.getSession().then(s => {                      // one way into the portal; the label just says what will happen
-  const w = document.getElementById('who'), go = document.getElementById('go');
-  if (s) { w.textContent = s.name || s.email; go.textContent = 'Open the zone leader portal'; }
-  else { go.textContent = 'Sign in to the zone leader portal'; w.innerHTML = ''; }
+  NS.nav.mount(s);
+  document.getElementById('go').textContent = s ? 'Open the zone leader portal' : 'Sign in to the zone leader portal';
 });
 </script>
 </body></html>

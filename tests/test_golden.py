@@ -21,7 +21,7 @@ def test_transform(golden):
         assert {k: got[k] for k in c["parse"]} == c["parse"], c["payload"].get("response_id")
         entry = forms.payload_to_entry(c["payload"], golden["structure"], c["submittedAt"], golden["timeZone"])
         assert {k: entry[k] for k in c["entry"]} == c["entry"], c["payload"].get("response_id")
-        assert set(entry) - set(c["entry"]) == {"stake", "areaId", "wardId"}
+        assert set(entry) - set(c["entry"]) == {"stake", "areaId", "wardId", "submissionId"}
 
 
 def test_metrics_file_matches_golden(golden):

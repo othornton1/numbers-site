@@ -134,7 +134,7 @@ def locate(structure: dict, parsed: dict) -> dict:
     return {"zone": zone, "areaDef": area_def, "ward": ward if ward else ward_txt, "problems": problems}
 
 
-def payload_to_entry(payload: dict, structure: dict, submitted_at, tz: str, mapping: FormMapping = DEFAULT_MAPPING) -> dict:
+def payload_to_entry(payload: dict, structure: dict, submitted_at, tz: str, mapping: FormMapping = DEFAULT_MAPPING, submission_id=None) -> dict:
     p = parse(payload, mapping)
     loc = locate(structure, p)
     zone, area_def, ward = loc["zone"], loc["areaDef"], loc["ward"]
@@ -143,7 +143,8 @@ def payload_to_entry(payload: dict, structure: dict, submitted_at, tz: str, mapp
     date = local_date(when, tz)
     rid = payload.get("response_id") or ""
     return {
-        "id": rid or new_id(), "responseId": rid, "source": "form", "formEmail": p["email"], "status": "pending",
+        "id": str(submission_id) if submission_id is not None else (rid or new_id()), "responseId": rid,
+        "submissionId": str(submission_id) if submission_id is not None else "", "source": "form", "formEmail": p["email"], "status": "pending",
         "zoneId": zone["id"] if zone else "", "zoneName": zone["name"] if zone else p["zoneName"],
         "stake": _index(structure)["stakeOf"].get(norm(ward), ""),
         "area": area, "ward": ward, "date": date,

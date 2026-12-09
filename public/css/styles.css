@@ -170,3 +170,9 @@ dialog.metro.narrow{width:min(440px,94vw)}.cbody{padding:16px 20px 20px;line-hei
 .dis{margin-left:auto;flex:none;padding-left:12px;font-size:12px;text-decoration:underline;opacity:.85;cursor:pointer}.dis:hover{opacity:1}
 .prob.dim{background:transparent;border-color:var(--line);color:var(--mute);cursor:default}.prob.dim:hover{filter:none}
 .dismissed{margin:12px 10px 0;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+
+.navr{display:flex;align-items:center;gap:4px;margin-right:12px}.navr .btn{height:30px;padding:0 12px}
+.acct{position:relative}.acctbtn{display:flex;align-items:center;gap:7px;background:none;border:0;color:#cfd8dc;font:inherit;cursor:pointer;padding:6px 8px;border-radius:2px}.acctbtn:hover{color:#fff;background:#37474f}
+.acctbtn .car{font-size:10px;opacity:.7}
+.acctmenu{position:absolute;right:0;top:calc(100% + 6px);min-width:270px;max-width:340px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:2px;box-shadow:0 6px 18px rgba(0,0,0,.35);padding:8px 0;z-index:50}
+.acctmenu .r{display:flex;justify-content:space-between;gap:16px;padding:6px 16px;font-size:13px}.acctmenu .r span{color:var(--mute)}.acctmenu .r b{font-weight:500;text-align:right;word-break:break-word}

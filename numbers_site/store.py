@@ -29,6 +29,7 @@ def _now() -> str:
 
 
 class Store:
+    has_reports = False          # SQLite (debug only): submitted state lives in the overlay; there are no report tables
     def __init__(self, path: str):
         self.path, self.memory = path, path == ":memory:"
         self._lock = threading.RLock()
@@ -150,6 +151,9 @@ class Store:
         with self._conn() as c:
             rows = c.execute("SELECT at,actor,action,detail FROM audit ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [{"at": a, "actor": b, "action": x, "detail": json.loads(d)} for a, b, x, d in reversed(rows)]
+
+    def open(self) -> None:
+        pass
 
     def close(self) -> None:
         if self._shared is not None:

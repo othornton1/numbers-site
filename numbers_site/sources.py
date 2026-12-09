@@ -22,9 +22,23 @@ class Source(Protocol):
     async def close(self) -> None: ...
     async def ping(self) -> bool: ...
     async def by_date_range(self, frm: str, to: str) -> list[dict]: ...
-    async def by_response_ids(self, ids: list[str]) -> list[dict]: ...
+    async def by_ids(self, ids: list[str]) -> list[dict]: ...
     async def recent(self, days: int = 60, limit: int = 500) -> list[dict]: ...
     async def stats(self) -> dict: ...
+
+
+def conn_kwargs(s: Settings, read_only: bool) -> dict:
+    """libpq options shared by the read-only source pool and the (writing) store pool."""
+    kw: dict = {"options": ("-c default_transaction_read_only=on " if read_only else "") + "-c statement_timeout=15000",
+                "application_name": "numbers-site" if read_only else "numbers-site-store", "connect_timeout": 8}
+    if not (s.database_url if read_only else (s.database_write_url or s.database_url)):
+        kw.update(host=s.pghost, dbname=s.pgdatabase)
+        if s.pgport: kw["port"] = s.pgport
+        if s.pguser: kw["user"] = s.pguser
+        if s.pgpassword: kw["password"] = s.pgpassword
+    mode = {"disable": "disable", "require": "verify-full", "no-verify": "require"}.get(s.db_ssl.lower())
+    if mode: kw["sslmode"] = mode
+    return kw
 
 
 class PgSource:
@@ -36,19 +50,12 @@ class PgSource:
         from psycopg import sql
         from psycopg_pool import AsyncConnectionPool
         self.s, self.sql = s, sql
-        kw: dict = {"options": "-c default_transaction_read_only=on -c statement_timeout=15000",
-                    "application_name": "numbers-site", "connect_timeout": 8}
-        if not s.database_url:
-            kw.update(host=s.pghost, dbname=s.pgdatabase)
-            if s.pgport: kw["port"] = s.pgport
-            if s.pguser: kw["user"] = s.pguser
-            if s.pgpassword: kw["password"] = s.pgpassword
-        mode = {"disable": "disable", "require": "verify-full", "no-verify": "require"}.get(s.db_ssl.lower())
-        if mode: kw["sslmode"] = mode
+        kw = conn_kwargs(s, True)
         self.pool = AsyncConnectionPool(conninfo=s.database_url, kwargs=kw, min_size=1, max_size=s.db_pool_size, open=False, timeout=10)
         self.table = sql.SQL("{}.{}").format(sql.Identifier(s.db_schema), sql.Identifier(s.db_table))
         self.payload = sql.SQL("{}::jsonb").format(sql.Identifier(s.db_payload_column))
         self.sub = sql.Identifier(s.db_submitted_column)
+        self.idc, self.stc = sql.Identifier(s.db_id_column), sql.Identifier(s.db_status_column)
         self.where, self.args = [], []                      # which submissions are weekly numbers: by form_type, and by form_id if one is given
         if s.weekly_form_type:
             self.where.append(sql.SQL("{}->>'form_type' = %s").format(self.payload)); self.args.append(s.weekly_form_type)
@@ -84,7 +91,7 @@ class PgSource:
     @staticmethod
     def _row(r) -> dict:
         p = r[0]
-        return {"payload": json.loads(p) if isinstance(p, str) else p, "submittedAt": r[1]}
+        return {"payload": json.loads(p) if isinstance(p, str) else p, "submittedAt": r[1], "id": str(r[2]), "status": r[3]}
 
     async def ping(self) -> bool:
         try:
@@ -94,20 +101,21 @@ class PgSource:
             return False
 
     async def by_date_range(self, frm, to):
-        q = self.sql.SQL("SELECT {p}, {s} FROM {t} WHERE {w} AND ({s} AT TIME ZONE %s)::date BETWEEN %s::date AND %s::date ORDER BY {s}").format(
-            p=self.payload, s=self.sub, t=self.table, w=self._q())
+        q = self.sql.SQL("SELECT {p}, {s}, {i}, {st} FROM {t} WHERE {w} AND ({s} AT TIME ZONE %s)::date BETWEEN %s::date AND %s::date ORDER BY {s}").format(
+            p=self.payload, s=self.sub, i=self.idc, st=self.stc, t=self.table, w=self._q())
         return [self._row(r) for r in await self._run(q, [*self.args, self.s.time_zone, frm, to])]
 
-    async def by_response_ids(self, ids):
+    async def by_ids(self, ids):
+        ids = [i for i in ids if str(i).isdigit()]
         if not ids:
             return []
-        q = self.sql.SQL("SELECT {p}, {s} FROM {t} WHERE {w} AND {p}->>'response_id' = ANY(%s::text[])").format(
-            p=self.payload, s=self.sub, t=self.table, w=self._q())
-        return [self._row(r) for r in await self._run(q, [*self.args, list(ids)])]
+        q = self.sql.SQL("SELECT {p}, {s}, {i}, {st} FROM {t} WHERE {w} AND {i} = ANY(%s::bigint[])").format(
+            p=self.payload, s=self.sub, i=self.idc, st=self.stc, t=self.table, w=self._q())
+        return [self._row(r) for r in await self._run(q, [*self.args, [int(i) for i in ids]])]
 
     async def recent(self, days=60, limit=500):
-        q = self.sql.SQL("SELECT {p}, {s} FROM {t} WHERE {w} AND {s} >= now() - (%s::int * interval '1 day') ORDER BY {s} DESC LIMIT %s").format(
-            p=self.payload, s=self.sub, t=self.table, w=self._q())
+        q = self.sql.SQL("SELECT {p}, {s}, {i}, {st} FROM {t} WHERE {w} AND {s} >= now() - (%s::int * interval '1 day') ORDER BY {s} DESC LIMIT %s").format(
+            p=self.payload, s=self.sub, i=self.idc, st=self.stc, t=self.table, w=self._q())
         return [self._row(r) for r in await self._run(q, [*self.args, int(days), int(limit)])]
 
     async def stats(self):
@@ -169,7 +177,8 @@ class FakeSource:
             when = datetime.fromisoformat(f"{date}T18:00:00+00:00")
             who = {"area": f"area.{fake_slug(area)}@areas.example.invalid", "missionary": f"elder.{fake_slug(area)}@missionary.example.invalid"}.get(email, email)
             self.rows.append({"payload": {"email": who, "answers": a, "form_id": "FAKE_FORM", "form_type": "weekly_numbers",
-                                          "response_id": f"fake-{n[0]}", "submitted_at": when.isoformat().replace("+00:00", "Z")}, "submittedAt": when})
+                                          "response_id": f"fake-{n[0]}", "submitted_at": when.isoformat().replace("+00:00", "Z")}, "submittedAt": when,
+                              "id": str(n[0]), "status": "received"})
 
         spec = {"NPBT": (6, 2, 8), "PM@S": (3, 0, 4), "RC@S": (2, 0, 3), "MPLs": (8, 3, 10), "OD": (1, 0, 2), "B/C": (1, 0, 2)}
         for w in range(-5, 1):
@@ -194,8 +203,8 @@ class FakeSource:
     async def by_date_range(self, frm, to):
         return [r for r in self.rows if frm <= local_date(r["submittedAt"], self.tz) <= to]
 
-    async def by_response_ids(self, ids):
-        return [r for r in self.rows if r["payload"]["response_id"] in ids]
+    async def by_ids(self, ids):
+        return [r for r in self.rows if r["id"] in ids]
 
     async def recent(self, days=60, limit=500):
         return self.rows[-limit:]

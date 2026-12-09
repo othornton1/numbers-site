@@ -21,7 +21,7 @@ The frontend alone (any static server on `public/`) falls back to browser-only m
 All sensitive configuration is in `.env` (git-ignored); every option is documented in `.env.example`.
 1. `DATA_SOURCE=postgres`, `DATABASE_URL` (or `PG*`), `DB_SCHEMA`, `DB_TABLE`, `WEEKLY_FORM_ID` (only rows whose `payload.form_id` matches are used).
 2. The app only runs `SELECT` on that table (sessions are read-only with a statement timeout). Edits, deletes, submissions and the audit
-   log go to a local SQLite file (`STORE_PATH`, under the git-ignored `data/private/`).
+   log go to a Postgres (reports, report values, drafts, placements, audit log: `docs/DATABASE.md`). Only in DEBUG is a local SQLite file used (`STORE_PATH`).
 3. Zones, areas, stakes and wards come from the organisation graph, `public.org_node` + `public.org_edge` (`STRUCTURE_SOURCE=org`, the default with postgres).
    Which zones a person leads comes from the sign-in token (`docs/AUTH.md`). There is no zone/stake table to maintain.
 4. Reorganisations (renames, moves, new/removed wards and areas) are handled automatically: `docs/RESTRUCTURING.md`.
@@ -39,7 +39,7 @@ TEST_DATABASE_URL=postgres://... .venv/bin/pytest  # also the Postgres test (THR
 
 ## Layout
 ```
-numbers_site/      FastAPI app: config, sources (Postgres/fake), store (SQLite), graph (org_node/org_edge), structure, auth, service, validation, api
+numbers_site/      FastAPI app: config, sources (Postgres/fake), store (Postgres; SQLite in debug), schema, graph (org_node/org_edge), structure, auth, service, validation, api
 public/            static frontend: landing, login, portal (js/ holds the browser copy of the validation/transform rules)
 shared/            metrics.json + demo_structure.json (generated from the JS by tools/gen_golden.cjs)
 tests/             pytest; tests/golden/ = fixtures generated from the browser JS that the Python must reproduce
